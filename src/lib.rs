@@ -1,0 +1,136 @@
+mod cell_scene;
+mod cell_world;
+mod chemistry;
+mod chromatin_arm;
+mod detail_catalog;
+mod dna_structure;
+mod duplex_motion;
+mod flight_camera;
+mod helix;
+mod molecular_field;
+mod morphology;
+pub mod nucleotide_scene;
+mod pdb_reader;
+mod procedural_grid;
+mod spatial_segment;
+use flight_camera::FlightCamera;
+use glam::Vec3;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Explorer {
+    camera: FlightCamera,
+    manual_speed: Option<f32>,
+}
+
+#[wasm_bindgen]
+impl Explorer {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        let mut explorer = Self::default();
+        explorer.visit(0);
+        explorer
+    }
+    pub fn destination(&mut self, name: &str) {
+        let (pivot, distance) = cell_world::viewpoint(name);
+        self.camera.frame_dna(distance, false);
+        self.camera.position += pivot;
+        self.camera.pivot = pivot;
+    }
+    pub fn flight_speed(&self) -> f32 {
+        self.manual_speed
+            .unwrap_or_else(|| self.camera.suggested_speed())
+    }
+    pub fn adjust_speed(&mut self, octaves: f32) {
+        self.manual_speed = Some((self.flight_speed() * octaves.exp2()).clamp(0.01, 100_000.));
+    }
+    pub fn automatic_speed(&mut self) {
+        self.manual_speed = None;
+    }
+    pub fn speed_is_manual(&self) -> bool {
+        self.manual_speed.is_some()
+    }
+    pub fn effective_speed(&self, boost: bool) -> f32 {
+        self.flight_speed() * if boost { 3. } else { 1. }
+    }
+    pub fn move_camera(&mut self, right: f32, up: f32, forward: f32, seconds: f32, boost: bool) {
+        self.camera.navigate_world(
+            Vec3::new(right, up, forward),
+            seconds,
+            self.effective_speed(boost),
+        );
+    }
+    pub fn world_view(&self) -> Vec<f32> {
+        self.camera.view().to_cols_array().to_vec()
+    }
+    pub fn world_scenery(&self, seed: u32) -> Vec<f32> {
+        cell_world::scenery(seed)
+    }
+    pub fn surface(&self, seed: u32, nuclear: bool) -> Vec<f32> {
+        morphology::Boundary::new(seed, nuclear).mesh()
+    }
+    pub fn inside_boundary(&self, seed: u32, nuclear: bool) -> bool {
+        morphology::Boundary::new(seed, nuclear).contains(self.camera.position, 0.)
+    }
+    pub fn translation(&self, seconds: f32) -> Vec<f32> {
+        cell_world::translation(seconds)
+    }
+    pub fn ribosome_distance(&self) -> f32 {
+        self.camera.position.distance(cell_world::RIBOSOME)
+    }
+    pub fn cell_radius(&self) -> f32 {
+        cell_world::CELL_RADIUS
+    }
+    pub fn nuclear_radius(&self) -> f32 {
+        cell_world::NUCLEUS_RADIUS
+    }
+    pub fn frame_dna(&mut self, distance: f32, axial: bool) {
+        self.camera.frame_dna(distance, axial);
+    }
+    pub fn focus_pair(&mut self, index: usize, distance: f32, axial: bool) {
+        self.camera.frame_dna(distance, false);
+        let pivot = helix::center(index.min(helix::PAIRS - 1));
+        self.camera.pivot = pivot;
+        self.camera.position = pivot
+            + if axial {
+                helix::axis() * distance
+            } else {
+                Vec3::Z * distance
+            };
+        self.camera.face_origin();
+    }
+    pub fn distance(&self) -> f32 {
+        self.camera.position.length()
+    }
+    pub fn visit(&mut self, station: u32) {
+        self.camera.visit(station);
+    }
+    pub fn rotate(&mut self, right: f32, down: f32) {
+        self.camera.rotate(right, down);
+    }
+    pub fn advance(
+        &mut self,
+        right: f32,
+        up: f32,
+        forward: f32,
+        seconds: f32,
+        fast: bool,
+    ) -> Vec<f32> {
+        self.camera
+            .fly(Vec3::new(right, up, forward), seconds, fast);
+        self.camera.view().to_cols_array().to_vec()
+    }
+    pub fn inside_nucleus(&self) -> bool {
+        self.camera.position.length() < cell_scene::NUCLEUS_RADIUS
+    }
+    pub fn nucleus_radius(&self) -> f32 {
+        cell_scene::NUCLEUS_RADIUS
+    }
+    pub fn scenery(&self) -> Vec<f32> {
+        cell_scene::scenery()
+    }
+    pub fn activity(&self, seconds: f32) -> Vec<f32> {
+        cell_scene::activity(seconds)
+    }
+}

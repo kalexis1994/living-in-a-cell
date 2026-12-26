@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Laboratorio procedural · Living in a Cell</title>
+<link rel="stylesheet" href="lab.css">
+<canvas aria-label="Carga sintética tridimensional"></canvas>
+<div id="split" hidden><span>Impostores</span><span>Raymarching</span><span>SDF molecular</span></div>
+<header><a href="./">← Living in a Cell</a><a href="./nucleotides.html">Apertura del ADN · SDF por nucleótido →</a><button id="hide">Paneles · H</button></header>
+<main class="panel">
+<small>POBLACIÓN VIRTUAL</small>
+<h1 id="population">Cargando…</h1>
+<div>átomos de ADN · carga sintética</div>
+<fieldset id="options">
+<label>Técnica · T <select id="technique"><option value="analytic">Impostores</option><option value="raymarch">Raymarching</option><option value="molecular">SDF molecular</option><option value="split">Vista dividida</option></select></label>
+<label>Volumen <select id="volume"><option value="8">8³ · 1 M</option><option value="16">16³ · 8 M</option><option value="32" selected>32³ · 64 M</option></select></label>
+<label>Presupuesto <select id="budget"><option value="20000">20 000</option><option value="50000">50 000</option><option value="80000" selected>80 000</option></select></label>
+<label>Materia <select id="mode"><option value="implicit">ADN</option><option value="water">ADN + agua</option><option value="isolated">Aislar copia</option></select></label>
+<p id="description"></p>
+<a style="display:block;margin-top:12px" href="chromatin.html">Explorar cromatina y nucleosomas →</a>
+<button id="run">Comparar las tres técnicas</button>
+<button id="reset">Reiniciar vista · R</button>
+</fieldset>
+<button id="stop" hidden>Cancelar prueba</button>
+<button id="results" hidden>Ver resultados</button>
+</main>
+<aside class="panel">
+<small>RENDIMIENTO EN VIVO</small>
+<h2 id="fps">— FPS</h2>
+<svg viewBox="0 0 208 38" width="100%"><path d="M0 37H208" stroke="#34505e"/><path id="graph" stroke="#6de6cb" stroke-width="1.5" fill="none"/></svg>
+<dl id="metrics"></dl><p id="device"></p>
+</aside>
+<div id="aim"></div>
+<footer><div id="progress"></div><div id="identity"></div><b id="speed"></b><div id="hint">Clic para volar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera el ratón</div></footer>
+<dialog><h2>Comparación de mundos</h2><div id="report"></div><div class="actions"><button id="export">Descargar JSON</button><button id="close">Volver al vuelo</button></div></dialog>
+<output>Cargando plantilla 1BNA…</output>
+<script type="module" src="lab.js"></script></html>
+
+
+

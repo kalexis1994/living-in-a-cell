@@ -1,0 +1,15 @@
+[package]
+name = "living-in-a-cell"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam = "0.30"
+wasm-bindgen = "=0.2.127"
+
+[profile.release]
+lto = true
+opt-level = 3

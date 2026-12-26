@@ -1,0 +1,24 @@
+[hidden]{display:none!important}
+#worldInfo{position:fixed;left:3vw;top:17%;max-width:280px;pointer-events:none;text-shadow:0 2px 9px #07111d}
+#worldInfo small{letter-spacing:2px;font:600 11px monospace;color:#84ead2}
+#worldInfo h1{font-size:clamp(26px,3vw,46px);line-height:1.06;max-width:230px;margin:10px 0 14px}
+#caption{font-size:14px;line-height:1.55;color:#cbdbea;max-width:225px}
+#worldInfo,#inspection section{background:radial-gradient(ellipse at left,#0a111eee,transparent);border-radius:12px}
+#places{max-width:96vw;flex-wrap:wrap;justify-content:center}
+#places button{padding:10px 16px}
+#switch{display:inline-block;margin:0 0 10px;padding:8px 0}
+.actions{display:flex;gap:8px}
+#region{position:absolute;left:50%;transform:translateX(-50%);color:#93e7d2;font-size:13px}
+#region:before{content:'●';margin-right:8px}
+@media(max-width:1000px){#region{display:none}#places button{padding:8px 11px}}
+@media(max-width:700px){.actions button{font-size:11px;padding:6px}#worldInfo{top:11%}#worldInfo h1{max-width:none;margin:3px 0}#caption{font-size:12px;max-width:300px}strong{font-size:13px;gap:5px}strong svg{width:21px}#inspection section{top:12%}#limitation{display:none}}
+@media(min-width:701px){#worldInfo{background:#0c1320ad;box-shadow:0 0 28px 16px #0c1320ad}header{background:linear-gradient(#090e18ba,transparent)}}
+#speed{position:fixed;right:3vw;top:83px;font:13px monospace;color:#99eedc;padding:8px 13px;pointer-events:auto}
+.scale{background:#0a121ec9;padding:6px 10px;border-radius:8px}
+@media(max-width:800px){#speed{top:50px;font-size:11px}.scale{bottom:auto;top:-42px}}
+canvas,canvas:active{cursor:crosshair}
+.flying #reticle{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #111c28;width:5px;height:5px;background:white;border-radius:50%;box-shadow:0 0 0 5px #16283d66;pointer-events:none}
+.flying #places,.flying #flight,.flying #pause,.flying #back{display:none}
+.flying #hint{display:block}
+#variant{margin-top:14px;padding:7px 12px;font-size:12px}
+#lab{display:inline-block;font:500 13px system-ui;margin-top:12px}

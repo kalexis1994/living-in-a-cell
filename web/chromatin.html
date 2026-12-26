@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Cromatina · Living in a Cell</title>
+<link rel="stylesheet" href="lab.css">
+<style>main h1{font-size:23px}main select{width:145px}#position{accent-color:#72e5cd;width:100%}main .actions button{width:47%}#description{font-size:13px}header a{font-size:13px}</style>
+<canvas aria-label="Prototipo de brazo cromosómico"></canvas>
+<header><a href="lab.html">← Laboratorio</a><a href="nucleotides.html">Apertura del ADN →</a><button id="hide">Paneles · H</button></header>
+<main class="panel">
+<small>CROMATINA · PROTOTIPO</small>
+<h1>Brazo cromosómico</h1>
+<p id="description">Plegamiento ilustrativo con un bucle expuesto. Representa accesibilidad potencial. No hay transcripción en curso.</p>
+<button id="arm">Sombra del brazo</button>
+<button id="loop">Región expuesta</button>
+<button id="run">Acercarse al nucleosoma</button>
+<label for="position">Recorrer la fibra <b id="number"></b></label>
+<input id="position" type="range" min="-100" max="100" value="0">
+<div class="actions"><button id="back">← Anterior</button><button id="next">Siguiente →</button></div>
+<label>Vista<select id="display"><option value="0">ADN e histonas</option><option value="1">Solo ADN local</option><option value="2">Marcar región</option></select></label>
+<label>Luz · L<select id="lighting"><option value="camera">Luz de cámara</option><option value="ambient">Ambiente</option></select></label>
+<label id="powerLabel">Intensidad <input type="range" id="power" min="20" max="160" step="5" value="100" style="width:137px;accent-color:#72e5cd"></label>
+<label>Aislar 1KX5<input id="isolated" type="checkbox"></label>
+<p>Carbono en azul claro para el ADN y ocre para las histonas. El ADN de enlace entre nucleosomas se genera con una plantilla de doble hélice.</p>
+</main>
+<aside class="panel">
+<small>ESCALA DEL MODELO</small>
+<h2 id="count"></h2><p>Nucleosomas de la fibra sintética</p>
+<dl><div><dt>Región expuesta</dt><dd>132 unidades</dd></div><div><dt>ADN por núcleo</dt><dd>147 pb</dd></div><div><dt>Histonas</dt><dd>8 por núcleo</dd></div><div><dt>Átomos por núcleo</dt><dd>13.607</dd></div></dl>
+<p>Con 197 pb por repetición como referencia, 132 unidades equivalen a unas 26.000 pb. El tamaño del bucle es ilustrativo.</p>
+<p><a href="https://www.rcsb.org/structure/1KX5" target="_blank" rel="noopener">1KX5 · RCSB PDB ↗</a></p>
+</aside>
+<div id="aim"></div><footer><div id="identity"></div><b id="speed"></b><div>Clic para capturar e identificar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera</div></footer>
+<output>Cargando estructura 1KX5…</output>
+<script type="module" src="chromatin.js"></script></html>
+
+
+
+

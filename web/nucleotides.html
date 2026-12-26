@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Apertura del ADN · Laboratorio</title>
+<link rel="stylesheet" href="lab.css">
+<style>
+#split{background:linear-gradient(to right,transparent 49.92%,#ffffff88 50%,transparent 50.08%)}
+#split span:first-child{left:40%}#split span:last-child{left:60%}
+#controls input{width:100%;accent-color:#72e5cd}
+#controls select{width:137px}
+#state{color:#72e5cd}
+h1{font-size:24px}
+#stop{width:100%}
+</style>
+<canvas aria-label="Doble hélice de cien pares de bases"></canvas>
+<div id="split" hidden><span>Impostores</span><span>SDF por nucleótido</span></div>
+<header><a href="./lab.html">← Laboratorio procedural</a><a href="chromatin.html">Cromatina y nucleosomas →</a><button id="hide">Paneles · H</button></header>
+<main class="panel">
+<small>100 PARES DE BASES</small>
+<h1>Apertura del ADN</h1>
+<fieldset id="controls">
+<label>Técnica · T<select id="technique"><option value="sdf">SDF por unidad</option><option value="cpk">Impostores</option><option value="split">Vista dividida</option></select></label>
+<label>Movimiento<select id="motion"><option value="auto">Recorrido</option><option value="hold">Mantener abierto</option><option value="close">Cerrar</option></select></label>
+<label for="site">Centro de apertura <b id="pair"></b></label>
+<input type="range" id="site" min="1" max="100" value="50">
+<button id="pause">Pausar · Espacio</button>
+<button id="reset">Recentrar cámara · R</button>
+<button id="run">Comparar SDF e impostores</button>
+</fieldset>
+<button id="stop" hidden>Cancelar prueba</button>
+<p>Modelo educativo de apertura y torsión local. Cada nucleótido se mueve como una pieza rígida. El tiempo de reproducción es ilustrativo.</p>
+</main>
+<aside class="panel">
+<small>RENDIMIENTO EN VIVO</small>
+<h2 id="fps">— FPS</h2>
+<dl>
+<div><dt>GPU mediana</dt><dd id="gpu">—</dd></div>
+<div><dt>Cuadro p95</dt><dd id="p95">—</dd></div>
+<div><dt>Física y poses</dt><dd id="cpu">—</dd></div>
+<div><dt>Geometría</dt><dd id="geometry">—</dd></div>
+<div><dt>Campos precalculados</dt><dd id="memory">—</dd></div>
+</dl>
+<small>TORSIÓN ENTRE PARES</small>
+<h2 id="angle">—</h2>
+<p id="state"></p>
+<p>Referencia en reposo de 34,3° por paso. La lectura corresponde al paso junto al centro de apertura.</p>
+</aside>
+<div id="aim"></div>
+<footer><div id="progress"></div><div id="identity"></div><b id="speed"></b><div>Clic para volar e identificar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera</div></footer>
+<dialog><h2>Apertura y cierre · 100 pares</h2><div id="report"></div><button id="close">Volver al vuelo</button></dialog>
+<output>Cargando campos precalculados…</output>
+<script type="module" src="nucleotide_lab.js"></script>
+</html>
+

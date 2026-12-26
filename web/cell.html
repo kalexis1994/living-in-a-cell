@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Living in a Cell</title>
+<link rel="stylesheet" href="explorer.css">
+<canvas aria-label="Recorrido tridimensional de una célula eucariota"></canvas>
+<header>
+<strong><svg width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3C4 20 32 16 32 33M32 3C32 20 4 16 4 33M5 7H31M9 12H27M9 24H27M5 29H31"/></svg>Living in a Cell</strong>
+<span id="location"></span>
+<button id="pause">Ⅱ　Pausar</button>
+</header>
+<main>
+<small>EXPLORADOR CELULAR</small>
+<h1></h1>
+<p></p>
+</main>
+<footer>
+<nav aria-label="Destinos">
+<button data-stop="1">Núcleo</button>
+<button data-stop="0">Transcripción</button>
+<button data-stop="2">Traducción</button>
+</nav>
+<div id="controls"><b>W A S D</b> Volar　 <b>Q E</b> Bajar / subir　 <b>Shift</b> Acelerar　 <b>R</b> Volver</div>
+<div id="hint">Clic para mirar con el ratón · Esc para soltar</div>
+</footer>
+<output>Cargando la célula…</output>
+<script type="module" src="explorer.js"></script>
+</html>
+

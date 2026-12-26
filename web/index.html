@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Living in a Cell</title>
+<link rel="stylesheet" href="interface.css"><link rel="stylesheet" href="world.css">
+<canvas aria-label="Explorador de la célula eucariota"></canvas><div id="reticle" aria-hidden="true"></div>
+<header><strong><svg viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14"/><circle cx="13" cy="14" r="6"/><path d="M22 10l2 3m-6 9 3-2M9 22l2 2"/></svg>Living in a Cell</strong>
+<span id="region"></span><div class="actions"><button id="back" hidden>Cerrar inspector</button><button id="pause">Ⅱ Pausar</button><button id="flight">Volar　 F</button></div></header>
+<div id="worldInfo"><small>VISTA GENERAL</small><h1 id="place"></h1><div id="caption"></div><button id="variant">Otra célula</button><br><a id="lab" href="lab.html">Laboratorio procedural →</a></div>
+<div id="inspection" hidden>
+
+</div>
+<footer>
+<button id="speed" title="Mayús + rueda para ajustar · V para restablecer la velocidad automática"></button>
+<nav id="places" aria-label="Destinos de la célula"></nav>
+<div id="tools" hidden>
+
+</div>
+<div id="hint"></div>
+</footer>
+<output>Cargando la célula…</output>
+<script type="module" src="world.js"></script>
+</html>
+
+
+
+
+
+
+
+
+

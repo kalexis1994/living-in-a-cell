@@ -1,0 +1,88 @@
+async function loadShader(gl, type, path) {
+    const shader = gl.createShader(type);
+    const response = await fetch(path);
+    if (!response.ok) throw Error(path);
+    gl.shaderSource(shader, await response.text());
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    return shader;
+}
+
+export function sphereBatch(gl, data) {
+    const layout = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(layout);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const floatsPerSphere = 7;
+    for (const [location, size, offset] of [[0,4,0],[1,3,4]]) {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, floatsPerSphere*4, offset*4);
+        gl.vertexAttribDivisor(location, 1);
+    }
+    function draw(instances = data) {
+        gl.bindVertexArray(layout);
+        if (instances !== data) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, instances, gl.DYNAMIC_DRAW);
+        }
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances.length / floatsPerSphere);
+    }
+    draw.upload = instances => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,instances);
+    };
+    return draw;
+}
+
+export async function createRenderer(canvas, scenery, nucleusRadius) {
+    const gl = canvas.getContext("webgl2", {antialias:false});
+    if (!gl) throw Error("WebGL2 no está disponible. Revisa la aceleración gráfica.");
+    const spheres = await compileProgram(gl, "sphere");
+    const envelope = await compileProgram(gl, "envelope");
+    gl.useProgram(envelope.program);
+    gl.uniform1f(gl.getUniformLocation(envelope.program, "radius"), nucleusRadius);
+    gl.enable(gl.DEPTH_TEST);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const drawScenery = sphereBatch(gl, scenery);
+    const drawActivity = sphereBatch(gl);
+    return (view, activity) => {
+        const ratio = Math.min(devicePixelRatio, 1.5);
+        const width = Math.round(canvas.clientWidth*ratio);
+        const height = Math.round(canvas.clientHeight*ratio);
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        gl.viewport(0,0,width,height);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        spheres.activate(view, width/height);
+        drawScenery();
+        drawActivity(activity);
+        envelope.activate(view, width/height);
+        gl.bindVertexArray(null);
+        gl.enable(gl.BLEND);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disable(gl.BLEND);
+    };
+}
+
+export async function compileProgram(gl, name, vertex = name) {
+    const program = gl.createProgram();
+    gl.attachShader(program, await loadShader(gl, gl.VERTEX_SHADER, "shaders/" + vertex + ".vert"));
+    gl.attachShader(program, await loadShader(gl, gl.FRAGMENT_SHADER, "shaders/" + name + ".frag"));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    const viewLocation = gl.getUniformLocation(program, "view");
+    const aspectLocation = gl.getUniformLocation(program, "aspect");
+    function activate(view, aspect) {
+        gl.useProgram(program);
+        gl.uniformMatrix4fv(viewLocation,false,view);
+        gl.uniform1f(aspectLocation,aspect);
+    }
+    return {program, activate};
+}
+
+
+
+

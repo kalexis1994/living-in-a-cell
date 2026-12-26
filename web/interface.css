@@ -1,0 +1,53 @@
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 54% 45%,#243142,#111925 49%,#080e16 90%);color:#eef4fa;font:14px system-ui;overflow:hidden}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header,footer,section,aside{position:fixed;pointer-events:none}
+header,strong,nav,label{display:flex;align-items:center}
+header{inset:0 0 auto;padding:24px 3vw;justify-content:space-between}
+strong{font-size:19px;letter-spacing:-.6px;gap:12px}
+svg,a{color:#75e5ce}
+button,nav,aside{border:1px solid #c4deff36;border-radius:24px;background:#101a27de;backdrop-filter:blur(16px)}
+button,a,input{pointer-events:auto}
+button{color:inherit;font:550 14px system-ui;padding:10px 19px;cursor:pointer}
+button:hover{background:#304255}
+section{top:18%;left:3vw;color:#c1ccda;text-shadow:0 2px 6px #070b11,0 0 14px #080b12}
+a,p{font:13px monospace;letter-spacing:1px;text-decoration:none}
+h1{font-size:clamp(32px,3.6vw,58px);color:white;letter-spacing:-.055em;margin:6px 0}
+ul{list-style:none;padding:0;line-height:2;margin-top:26px}
+li:before{content:'';display:inline-block;background:radial-gradient(circle at 35% 25%,#fff9,transparent 37%),var(--atom,#929dae);box-shadow:inset -2px -3px 4px #0005;border-radius:50%;width:13px;height:13px;margin-right:11px}
+li:nth-child(2){--atom:#fa3d36}li:nth-child(3){--atom:#3775ff}li:nth-child(4){--atom:#ff971d}
+aside{right:3vw;top:18%;padding:19px;white-space:pre-line;line-height:1.8;border-radius:16px}
+aside:first-line{font-weight:bold;color:#75e5ce}
+footer{bottom:0;width:100%;text-align:center;padding:22px 3vw;background:linear-gradient(transparent,#080e16ac)}
+nav{width:max-content;margin:auto;padding:4px;border-radius:32px}
+nav button{border:none;background:none}
+button[aria-pressed=true]{background:#84ead2;color:#09231d}
+#hint{margin-top:17px;color:#b7c4d2;font-size:13px}
+label,.scale{position:absolute;top:36px;font-size:13px}
+label{right:3vw;gap:10px}
+input{accent-color:#84ead2;width:100px}
+.scale{left:3vw}
+#ruler{border:solid #dde6ef;border-width:0 1px 2px;height:7px;margin-top:2px}
+output{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+@media(max-width:800px){section{top:11%;font-size:12px}ul{display:flex;gap:10px;margin:0}li:before{margin-right:4px;width:9px;height:9px}label,.scale{top:-16px}button{padding:9px 12px}aside{top:35%}h1{font-size:26px}p{margin:5px 0}#hint{font-size:11px}}
+select{pointer-events:auto;background:#1e3044;color:white;padding:7px;border-radius:8px;border:1px solid #fff3;margin-top:10px} #close{margin-left:6px;padding:5px 10px} #identity:first-line{color:#84ead2;font-weight:bold}
+#motion{margin:0 auto 10px;width:max-content;max-width:100%;padding:6px 14px;background:#0a121ee0;border:1px solid #ffffff24;border-radius:18px}
+#physics{color:#84ead2;font-size:12px;padding:2px 0 6px}
+.controls{display:flex;align-items:center;gap:8px}
+.controls button{padding:6px 12px;font-size:13px}
+#site{width:min(23vw,330px);cursor:ew-resize}
+#pair{font:13px monospace;min-width:56px}
+#switch{background:#0d1522bd;border-radius:18px;padding:8px 14px}
+footer{padding-bottom:14px}
+#hint{margin-top:8px}
+section{top:13%;background:linear-gradient(110deg,#0c1320e0,transparent);border-radius:10px}
+.scale, label{top:auto;bottom:48px}
+@media(max-height:700px){#hint{display:none}section{top:15%}ul{margin-top:6px}nav button{padding:6px 12px}#motion{margin-bottom:6px}footer{padding:6px 2vw}.scale,label{bottom:20px}}
+@media(max-width:800px){#switch{font-size:10px;padding:5px}header{padding:10px 2vw}strong{font-size:15px}section{top:10%}label,.scale{top:-18px;bottom:auto}nav button{padding:7px 10px;font-size:12px}#motion{padding:5px}.controls{gap:3px}.controls button{padding:5px}#site{width:21vw}}
+.readings,.profile{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+#angle{color:#ffcb8b}
+.profile{color:#b4c6d6;border-top:1px solid #ffffff15;margin-bottom:2px}
+.profile svg{width:min(23vw,330px);height:34px;overflow:visible}
+@media(max-width:600px){.readings,.profile,#physics{font-size:10px}.profile svg{width:36vw}}
+@media(max-height:630px){.profile{display:none}}
