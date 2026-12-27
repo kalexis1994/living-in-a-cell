@@ -1,8 +1,23 @@
 # Living in a Cell
 
+[Open the interactive viewer](https://kalexis1994.github.io/living-in-a-cell/) · [Explore chromatin](https://kalexis1994.github.io/living-in-a-cell/?seed=17&fold=open#genome) · [Visit a nuclear pore](https://kalexis1994.github.io/living-in-a-cell/?seed=17#pore)
+
+Use a WebGL2 browser. Click to capture the pointer, fly with WASD and Q/E,
+adjust speed with the wheel, hold Shift to accelerate and press Esc to release.
+Touch controls are available on mobile.
+
+## GitHub Pages
+
+The [deployment workflow](.github/workflows/pages.yml) rebuilds the nucleotide
+fields and Rust WebAssembly module on pushes to `main`. It loads the generated
+module and creates a camera before uploading only `web/`. Keep the Pages source
+set to **GitHub Actions** and use **Run workflow** on `main` to redeploy.
+When updating `wasm-bindgen`, update the matching CLI version and Linux archive
+checksum in the workflow. Keep asset URLs relative to the project directory.
+
 ## Laboratorio procedural
 
-Desde C:\Users\kalex\living-in-a-cell ejecuta `python serve.py` si el servidor no está activo. Abre [el laboratorio](http://localhost:8765/lab.html) o entra desde la vista celular. El servidor escucha solo en el equipo local.
+Run `python serve.py` from the repository root and open the [local laboratory](http://localhost:8765/lab.html) or enter from the cell viewer. The server listens on loopback by default.
 
 Clic para capturar el ratón, WASD y Q/E para volar, rueda para graduar la velocidad, Shift para triplicarla, H para ocultar paneles y R para regresar al inicio. Un segundo clic identifica el átomo bajo la mira. Esc libera el ratón. Los límites de la cuadrícula contienen la cámara.
 
