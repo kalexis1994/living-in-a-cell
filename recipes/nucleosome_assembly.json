@@ -1,0 +1,17 @@
+{
+  "pair_mass": 0.1,
+  "histone_mass": 1.0,
+  "backbone_stiffness": 1100.0,
+  "docking_stiffness": 18.0,
+  "contact_stiffness": 3.5,
+  "capture_nm": 0.65,
+  "drag_rate": 1.85,
+  "tail_flexibility": 1.0,
+  "thermal_energy": 1.45,
+  "confinement": 0.85,
+  "alignment_stiffness": 42.0,
+  "exposure_pairs": 20.0,
+  "bend_drive": 205.0,
+  "bend_drag": 24.0,
+  "cooperativity": 0.48
+}

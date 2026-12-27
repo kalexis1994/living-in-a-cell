@@ -14,11 +14,39 @@ The 64³ volume records occupancy independently of chromosome ID. The nuclear vi
 
 [View the nucleus](http://localhost:8765/?seed=17#nucleus) or [fly to the first copy](http://localhost:8765/?seed=17#genome). The cell viewer owns the camera. Choose a homolog in the chromosome menu and use **Go to fiber**. The counter shows resident cores and the estimated total. The reference model uses 46,XX in G1. A and B identify the two copies without assigning ancestry. Chromosome lengths come from the [GRCh38 placed scaffold and gap totals](https://www.ncbi.nlm.nih.gov/grc/human/data?asm=GRCh38). Dividing each length by an assumed 197 bp per repeat and rounding each copy up gives 30,772,028 logical cores. Those counts are illustrative. The model neither loads a human sequence nor guarantees base-by-base coverage.
 
-The global seed chooses the layout and supplies a common mask for 46 distinct streams. Multiplication by an odd stride followed by XOR with that mask assigns one stream per copy. All positions are in nanometers. The nominal nuclear radius is 3,000 nm. A seeded spanning tree joins adjacent eight-tile cycles inside the deformed envelope with clearance for the nucleolus and the central reference fragment. Each copy gets an independent interval of that coarse path. No DNA link crosses from one chromosome to the next. Tiles are 108 nm across. Each contains up to 512 logical positions on a rotated and reflected Hilbert traversal with 13.5 nm nominal spacing. The shared endpoints on neighboring faces preserve continuity. This packing is synthetic, with a lattice bias and approximate steric clearance. It does not infer experimental territory boundaries or homolog-specific variants.
+The global seed chooses the layout and supplies a common mask for 46 distinct streams. Multiplication by an odd stride followed by XOR with that mask assigns one stream per copy. All positions are in nanometers. The nominal nuclear radius is 3,000 nm. A seeded spanning tree joins adjacent eight-tile cycles inside the deformed envelope with clearance for the nucleolus and the central reference fragment. Each copy gets an independent interval of that coarse path. No DNA link crosses from one chromosome to the next. Tiles are 102 nm across. Each uses a rotated and reflected path on a lattice with 12.75 nm nominal spacing. The shared endpoints on neighboring faces preserve continuity. This packing is synthetic, with a lattice bias and approximate steric clearance. It does not infer experimental territory boundaries or homolog-specific variants.
 
-The global index stores tile coordinates, traversal orientation, copy and first ordinal. A shared lookup inverts the 8³ traversal. The engine checks only nearby lattice cells, keyed by copy and ordinal. It refreshes after 4 nm of travel using a 56 nm radius with a 28 nm atomic horizon. Guard space covers outgoing links. Only local poses and linker frames persist, and departing entries are discarded. Static density on a 64³ grid represents the distant fold in the fluid. The WebGL catalog stores a single 1KX5 reference and a reusable linker template. The 12-float placement includes a shading key. Persistent identity stays in Rust.
+### Hierarchical packing in the cell viewer
 
-The nuclear overview uses static local geometry and terminal-frame interpolation. Linker pair counts depend on arc length. The detailed chromosome laboratory below remains a separate model with thermal breathing, obstacle relaxation and contact constraints. It does not synchronize motion or positions with this nuclear layout.
+Use `?seed=742470&fold=open#genome` with `open`, `transition` or `compact` for direct access.
+The three comparison buttons target adjacent tiles of the same chromosome
+around the opening nearest its genomic midpoint. The camera uses a 19 nm
+standoff for all three and looks for a clear path between nearby cores and
+linker samples. The region badge follows the nearest resident core within
+28 nm. The counter covers a larger neighborhood and may include other
+domains and copies.
+
+Each copy seed generates a sequence of domains. A domain has four to seven
+compact tiles, an opening ramp, one or two sparse tiles and a closing ramp.
+Every tile contains eight octants with eight small 2 × 2 × 2 paths each.
+Each small path can visit eight sites or cross directly between its two
+adjacent endpoints. The ramp varies the number of full paths per octant
+from seven to one or the reverse, with seeded choices of their locations.
+The resulting compact, transitional and sparse tiles fit 512, 320 and 128
+cores in equal volumes. The last tile of a chromosome can be partial.
+A common transverse bend and small per-site jitter break up the lattice.
+All variants retain identical entry and exit ports and face-adjacent steps.
+Sparse paths consume fewer consecutive ordinals per volume. No nucleosomes
+are removed from the chromosome or hidden to produce the effect.
+
+Euchromatin and heterochromatin here describe illustrative packing regimes.
+Their ratios, domain lengths and locations are design choices. No measured
+epigenetic map, TAD boundaries, active transcription or loop extrusion are
+encoded. The updated generator changes the coordinates of previous seeds.
+
+The global index stores tile coordinates, traversal orientation, fold variant, copy and first ordinal. Each variant has a shared inverse lookup for the 8³ traversal. Empty cells have no ordinal. The engine checks only nearby lattice cells, keyed by copy and ordinal. It refreshes after 4 nm of travel using a 56 nm radius with a 28 nm atomic horizon. Guard space covers outgoing links. Only local poses and linker frames persist, and departing entries are discarded. Static density on a 64³ grid represents the distant fold in the fluid. The WebGL catalog stores a single 1KX5 reference and a reusable linker template. The 12-float placement includes a shading key. Persistent identity stays in Rust.
+
+The nuclear overview uses local core geometry with moving histone tails and terminal-frame interpolation. Linker pair counts depend on arc length. The detailed chromosome laboratory below remains a separate model with thermal breathing, obstacle relaxation and contact constraints. It does not synchronize motion or positions with this nuclear layout.
 
 ## Seeded chromosome territory
 
@@ -40,9 +68,61 @@ Natural mode interpolates the element weight linearly between 75%, 60%, 35%, 15%
 
 ## Tail response
 
-The exposed segments of A, E, H, B and G use damped angular impulses at N–CA hinges. The seed combines the core index, terminal atom index and impulse number. Each hinge receives the same impulse with an additional 0.029 s playback delay per hinge from the root. Increasing angular gain toward the tip and a decaying sinusoidal response produce a delayed rebound. Four recent impulses reproduce the response without integrating dormant atoms. Local distance and contact constraints still apply. The maximum solved excursion expands culling bounds without changing any atom radius.
+All eight 1KX5 histones use the same inertial N–CA hinges in the arm,
+genome and isolated assembly. Only the root drives the shared ElasticStrand solver.
+The root follows the parent translation and rotation at the midpoint
+of the first segment. Hinge spacing sets edge lengths. Each node
+integrates forces from adjacent edges with mass per length and viscous
+drag. The free tip carries half the terminal edge mass and has no external
+traction. Both fixed-end and free-end strands use the same integrator.
+The 1KX5 adapter projects local strain onto each allowed torsion axis
+using the centroid of distal atoms as a lever. There is no prescribed
+wave, per-joint excitation schedule or artificial delay.
+The reduced constants in `recipes/histone_tail.json` are illustrative.
+Proline rings are excluded. The model omits hydrodynamic interactions
+between tails.
 
-This is an illustrative animation of thermal flexibility. The timing, angles and displacement are not experimental measurements or a molecular dynamics trajectory. Synthetic linker crossings may remain. The 2.5 s chain E test at 310 K reached a tip displacement of 0.576 nm relative to the core. The root moved less than 0.001 nm. Chrome at 1920 × 1080 with natural colors and soft lighting measured 164.9 FPS in the loop and 157.0 FPS in the compact area with physics enabled, versus 164.8 FPS for both at rest. Results are hardware and path dependent.
+### Mechanical feedback at anchors
+
+ElasticStrand integrates endpoint impulses from the same edge forces used
+by the internal nodes, before solvent drag, at every numerical substep.
+A free end transfers no impulse to an external body. With two imposed ends
+both reactions are available. The cohesin contacts use the step-average
+signed reactions. BodyImpulse sums linear impulse J and angular impulse
+r × J for every world-space lever r measured from the parent center of
+mass. The velocity update uses body mass and a scalar moment of inertia.
+The next step moves the anchors with that body. Opposite impulses can
+cancel in translation and still rotate the body.
+
+The isolated reference uses the group's centroid and mean squared radius.
+The arm solver applies the total after each 120 Hz core constraint step.
+The nuclear overview integrates a confined recoil displacement and rotation
+alongside the procedural rest pose. The original and displaced placements
+are kept separate. Each linker follows the rigid endpoint transforms at its
+two terminal pairs and caps, with smooth interpolation through the interior.
+This propagates the local deformation without solving a chromosome-wide
+reaction network.
+
+Mass is normalized to one histone. The core mass combines eight histones
+and 147 DNA pairs. The effective flexible strand density is 0.02 mass
+units per nm. Stiffness and drag were scaled by the same factor to retain
+the previous wave speed and damping ratio. These parameters are illustrative.
+Flexible mass and parent inertia are coarse effective values. The strand
+tracks reduced displacements rather than all atomic momenta. Solvent drag,
+external drivers and geometric constraints can exchange momentum with the
+system. Conservation tests isolate the undamped strand and its anchors.
+
+In the laboratory, the local rigid pose comes from the thermal core solver.
+In the genome and assembly the attachment also follows the shared thermal
+displacement field at its full reference amplitude, independent of camera
+distance. The isolated particle uses its own simulation clock for both
+hinges and shading. The world solves the nearby copies within 40 nm and
+discards distant joint states outside the visible horizon. The arm keeps
+a bounded cache of inactive joint states and uses its existing local
+contact solver. The genome and assembly do not resolve every steric contact.
+
+
+This is an illustrative animation of thermal flexibility. The timing, angles and displacement are not experimental measurements or a molecular dynamics trajectory. Synthetic linker crossings may remain. During close inspection the arm solver adds contact passes only for mobile interbody pairs closer than 0.205 nm, up to 40 passes. Regression tests cover independent core motion, reversal, settling, anchor continuity and severe linker contacts.
 
 ## Linker continuity and twist
 
@@ -89,3 +169,99 @@ Each visited exit shares the reference coordinates and atom assignments. Its hin
 The fixed step accumulates all adjacent linker reactions before moving any core. Both attachment cores must be active for the reaction. The shared core's translation and rotation affect the next link's mismatch, which feeds back into its release probability. The active boundary limits how far tension can propagate. Distant suspended exits retain their state without integrating elapsed time.
 
 Each exit uses the same 1KX5 hinge bias. The model does not resolve every possible collision in every local fold. The seven-link regression checks endpoint continuity, contour and pair count through a seeded five-second run. A second test suppresses just one upstream exit with matching core noise and checks the downstream load, independent release fronts and suspension across a camera jump.
+
+## Local cohesin loop
+
+Open `/?seed=742470&fold=loop#genome` or use **Cohesin loop** on the chromosome panel.
+Each copy has one reproducible example in an open tile near one third of its chain.
+Only the site metadata is indexed in advance. The local model loads within 95 nm
+of the tile center or on a bookmark visit. It steps within 65 nm of the site,
+freezes elsewhere and retains its random stream. The nearest site supplies the
+panel and protein surface. Pausing freezes both motor and contact motion.
+
+The example draws inspiration from two-sided extrusion in
+[Davidson et al. (2019)](https://pubmed.ncbi.nlm.nih.gov/31753851/).
+A central wrapped nucleosome rides between two moving contacts.
+Each flanking linker gets a synthetic integer pair count at initialization
+from its extended path. Sliding redistributes its contour between a reservoir
+and the loop. Bisection fits the reservoir, and transported frames preserve
+the two junctions. The displayed span sums the two inside linker arcs,
+excluding wrapped DNA. Load is mean end force magnitude divided by stall force.
+
+### Mechanics and approximations
+
+The engine integrates vector displacements on an elastic strand. An edge
+of length L has stiffness rigidity / L. Each inner node carries half the mass
+of its adjacent edges. The central node also carries the mass and drag of
+147 wrapped base pairs at the same linear density. Damping depends on drag per length, linear mass density
+and relative viscosity. The time step is subdivided according to the shortest
+edge and material wave speed. Two imposed feeds slow with load and relax
+after a hold. Each signed end reaction drives a separate damped elastic tether
+with seeded thermal forcing at 120 Hz. The residual offset from the local
+linear profile bends the corresponding arm of DNA. The protein and DNA
+share moving contact positions. Differential motion tilts the hinge.
+A 0.52 nm offset limit reserves slack for the contour fit.
+
+The build embeds `recipes/loop_extrusion.json` using serde and serde_json.
+Lengths are in nm, rates use simulation seconds, and mass, energy and force
+use a normalized mass scale. Parameters and time are illustrative. Contact
+motion is driven by strand reactions, with no iterative feedback of the
+3D contact geometry into the strand solver. The violet clusters represent
+a coarse procedural envelope. They have no experimental atom assignments.
+The example omits genomic site mapping, full dissociation, steric exclusion,
+barriers and propagation beyond the two flanking cores.
+
+## Progressive assembly of a reference particle
+
+Use **Chromosomes → Nucleosome assembly** or `/?fold=assembly#genome`.
+This is an isolated 147-pair fragment in the reserved nuclear inspection volume.
+It is separate from the seeded chromosome copies. Visiting it enables the local
+model. Travel beyond 70 nm suspends the state, including velocities and the
+fractional step. Returning resumes it. Replay resets the sample in place.
+The viscosity control is shared with the cohesin example.
+
+[RCSB 1KX5](https://www.rcsb.org/structure/1KX5) supplies all heavy atom
+coordinates and the final conformation. Chains I and J share a frame per
+opposing residue pair. Chains A/B/E/F form the H3–H4 tetramer and chains
+C/D and G/H form two H2A–H2B dimers. The sequence of intermediates follows
+[a simplified in vitro assembly pathway](https://pmc.ncbi.nlm.nih.gov/articles/PMC8529108/).
+The order of the two sides, starting poses, contact windows and illustrative
+kinetics are modeling decisions. The reference contains no trajectory.
+
+The solver integrates translations in displacement coordinates relative to
+the reference, with a 1/240 simulation second step. Adjacent displacements
+are coupled elastically. Docking springs and relative velocity damping exert
+opposite forces on the two partners. Pair and histone masses use normalized
+units. Damping scales with relative viscosity. Bend coordinates have angular
+velocity and a restoring torque toward the reference curvature, weakened by
+separation. The next joint becomes eligible when its inner neighbor bends.
+The two dimer sites become available in succession as the DNA wraps.
+A smooth ramp over the integrated bend of each arm replaces binary docking
+forces. The contact latch only drives the panel, which counts captured histones
+and pairs reaching 95% of their target bend.
+
+Free dimers receive seeded translational and angular Langevin kicks, with
+velocity variance based on drag, group mass and the reference radius of
+gyration. A weak spring limits excursions from each starting pocket.
+Increasing access to the binding site attenuates these kicks and strengthens
+the docking and rotational alignment springs. The tetramer starts with
+seeded velocity and orientation and is attracted to the dyad immediately.
+The same world seed reproduces the approach after a replay.
+
+The assembly shares N–CA hinges with the chromatin arm. Its flexible
+N-terminal ranges are model choices for 1KX5 (H3 through residue 24, H4
+through 10, H2A through 6 and H2B through 12). The root follows the
+translation and rotation of its group, including recoil after capture.
+Viscosity damps joint velocity. Atlas slices, bond endpoints and density
+samples follow the same segment transforms. These modes approximate
+thermal bending and do not resolve transient binding of tails to the DNA surface.
+
+The pose pass removes unbound superhelical curvature around the local
+reference Z axis and carries rotations from the dyad to each end. It projects
+both inter-pair backbone constraints on each rigid frame before rendering.
+Rendering, covalent fusion and optical density use the same placements.
+These corrections do not feed back into velocity. The reduced model omits
+explicit solvent, chaperones, atomistic charge interactions, excluded-volume
+collisions, unbinding and exact angular momentum conservation. Overlap can
+occur during approach. Parameters in `recipes/nucleosome_assembly.json` are
+illustrative and embedded at build time.

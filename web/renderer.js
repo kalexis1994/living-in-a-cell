@@ -1,5 +1,5 @@
 import {translate} from "./localization.js";
-async function loadShader(gl, type, path) {
+async function loadShader(gl, type, path, defines="") {
     const shader = gl.createShader(type);
     const response = await fetch(path,{cache:"no-store"});
     if (!response.ok) throw Error(path);
@@ -9,6 +9,7 @@ async function loadShader(gl, type, path) {
         if(!shared.ok)throw Error("Could not load shader include "+file);
         source=source.replace(include,await shared.text());
     }
+    if(defines)source=source.replace("#version 300 es","#version 300 es\n"+defines);
     gl.shaderSource(shader,source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
@@ -81,16 +82,22 @@ export async function createRenderer(canvas, scenery, nucleusRadius) {
     };
 }
 
-export async function compileProgram(gl, name, vertex = name) {
+export function visibilityRange(gl){
+    return gl.canvas.ownerDocument?.getElementById("visibilityRange")?.valueAsNumber??320;
+}
+
+export async function compileProgram(gl, name, vertex = name, vertexDefines="") {
     const program = gl.createProgram();
-    gl.attachShader(program, await loadShader(gl, gl.VERTEX_SHADER, "shaders/" + vertex + ".vert"));
+    gl.attachShader(program, await loadShader(gl, gl.VERTEX_SHADER, "shaders/" + vertex + ".vert",vertexDefines));
     gl.attachShader(program, await loadShader(gl, gl.FRAGMENT_SHADER, "shaders/" + name + ".frag"));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    const reach = gl.getUniformLocation(program,"fluidReach");
     const viewLocation = gl.getUniformLocation(program, "view");
     const aspectLocation = gl.getUniformLocation(program, "aspect");
     function activate(view, aspect) {
         gl.useProgram(program);
+        if(reach)gl.uniform1f(reach,visibilityRange(gl));
         gl.uniformMatrix4fv(viewLocation,false,view);
         gl.uniform1f(aspectLocation,aspect);
     }

@@ -1,0 +1,7 @@
+{
+  "rigidity": 11.6,
+  "mass_per_nm": 0.02,
+  "drag_per_nm": 0.18,
+  "compliance": 5.4,
+  "max_angle_rad": 0.36
+}

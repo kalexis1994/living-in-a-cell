@@ -54,12 +54,12 @@ void main(){
     vec2 thickness=texture(silhouette,uv+drift*vec2(.003/aspect,.003)).rg;
     float extinction=1.-exp(-3.1*thickness.r);
     float transmission=blurredTransmission(uv+drift*vec2(.004/aspect,.004));
-    vec3 scatter=vec3(.105,.131,.155)*(1.-exp(-1.4*thickness.g));
+    vec3 scatter=vec3(.135,.196,.231)*(1.-exp(-1.4*thickness.g));
     vec3 deepWater=water*(1.-.60*extinction);
     vec3 medium=deepWater+scatter;
     if(lamp.z>0.){
         float alignment=focal/length(vec3(plane,1.35));
-        float beam=smoothstep(lamp.y,lamp.x,alignment);
+        float beam=beamStrength(alignment);
         float veil=lamp.z*(.18*alignment*alignment+.82*beam);
         medium=deepWater*(.11+.57*veil)+scatter*(.12+.63*beam*lamp.z);
     }

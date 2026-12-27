@@ -9,6 +9,7 @@ uniform highp sampler3D field;
 uniform highp usampler3D serials;
 uniform float bound;
 uniform float horizon;
+#include "fluid.glsl"
 uniform int nearestCopy;
 uniform int firstWaterSerial;
 uniform int selected;
@@ -82,8 +83,7 @@ void main(){
     vec3 lit=tint*(.45+.64*max(0.,dot(normal,light)))+brilliance*.36+rim*vec3(.24,.32,.38);
     if(!matchCpk)lit*=mix(.62,1.,occlusion);
     if(selected==atomKey)lit=vec3(1.,.88,.22);
-    float path=max(0.,depth-6.)/(horizon-6.);
-    float transmission=exp(-4.60517*path*(.42+.58*path))*(1.-smoothstep(.80,1.,path));
+    float transmission=detailTransmission(depth,horizon)*lightThroughFluid(depth);
     pixel=vec4(mix(vec3(.04,.071,.113),lit,transmission),1.);
 }
 

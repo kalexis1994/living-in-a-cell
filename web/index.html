@@ -8,6 +8,7 @@
 <canvas aria-label="Eukaryotic cell explorer"></canvas><div id="reticle" aria-hidden="true"></div>
 <header><strong><svg viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14"/><circle cx="13" cy="14" r="6"/><path d="M22 10l2 3m-6 9 3-2M9 22l2 2"/></svg>Living in a Cell</strong>
 <span id="region"></span><div class="actions"><button id="back" hidden>Close inspector</button><button id="pause">Ⅱ Pause</button><button id="flight">Fly　 F</button></div><select id="language" aria-label="Language" style="width:58px"><option value="es">ES</option><option value="en">EN</option></select></header>
+<label id="visibilityControl"><span>Visibility</span><input id="visibilityRange" type="range" min="45" max="320" value="320" step="5"><span id="visibilityValue">320 nm</span></label>
 <div id="atomSurface" hidden>
 <div class="surfaceRow"><span class="surfaceTitle">Surface</span><button id="cpk" aria-pressed="false">CPK</button><button id="continuous" aria-pressed="true">Continuous</button><kbd>B</kbd></div>
 <div class="surfaceRow"><span id="blendLabel">Bond smoothing</span>
@@ -15,10 +16,20 @@
 <span id="blendValue">100%</span></div>
 </div>
 <div id="worldInfo"><small>OVERVIEW</small><h1 id="place"></h1><div id="caption"></div><button id="surface" hidden>Approach membrane</button>
+<div id="envelopePanel" hidden>
+<button data-envelope="bilayer">Bilayer overview</button>
+<div class="patchChoices"><button data-envelope="outer">Outer membrane</button><button data-envelope="inner">Inner membrane</button></div>
+<div class="patchChoices"><button data-envelope="gap">Perinuclear space</button><button data-envelope="pore">Pore rim</button></div>
+<div class="poreSource"><a href="https://www.rcsb.org/structure/7R5J" target="_blank" rel="noopener">PDB 7R5J ↗</a> · <span>Dilated human pore</span></div>
+<button data-envelope="overview" style="width:100%">Whole pore</button>
+<div class="patchChoices"><button data-envelope="cytoplasmic">Cytoplasmic ring</button><button data-envelope="nucleoplasmic">Nuclear ring</button></div>
+<button data-envelope="channel" style="width:100%">Central channel</button>
+</div>
 <div id="membranePanel" hidden>
 <button id="openPatch">Explore HeLa patch</button>
 <div id="comparePatch" hidden>
 <div class="patchChoices"><button id="proceduralPatch">Procedural</button><button id="measuredPatch">HeLa</button></div>
+<button id="bilayerOverview">Bilayer overview</button>
 <button id="profile">Grazing view</button>
 <p>Press M to compare from here.</p>
 <div id="patchCredit" hidden>JRC_HELA-2 · CROP 1<br><a href="https://openorganelle.janelia.org/" target="_blank" rel="noopener">OpenOrganelle · Janelia ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
@@ -40,6 +51,30 @@
 <label for="chromosomeCopy">Chromosome</label>
 <select id="chromosomeCopy"></select>
 <button id="visitCopy">Go to fiber</button>
+<div id="foldVisits" role="group" aria-label="Chromatin packing">
+<button data-fold="0">Euchromatin</button><button data-fold="1">Heterochromatin</button>
+<button data-fold="2">Packing transition</button>
+</div>
+<button id="visitAssembly">Nucleosome assembly</button>
+<div id="assemblyPanel" hidden>
+<b id="assemblyStage"></b>
+<div><span>Histones bound</span><strong id="boundHistones"></strong></div>
+<div><span>Wrapped pairs</span><strong id="wrappedPairs"></strong></div>
+<progress id="assemblyProgress" max="147" value="0" aria-label="Wrapped pairs"></progress>
+<p>Isolated 1KX5 fragment · illustrative forces and timing.</p>
+<label for="assemblyViscosity">Relative viscosity</label>
+<div><input id="assemblyViscosity" type="range" min="0.5" max="2" value="1" step="0.05"><span id="assemblyValue">1×</span></div>
+<button id="resetAssembly">Replay assembly</button>
+</div>
+<button id="visitLoop">Cohesin loop</button>
+<div id="loopPanel" hidden>
+<div><b id="loopPhase"></b><span id="loopSpan"></span></div>
+<progress id="loopProgress" value="0" max="1" aria-label="Loop extension"></progress>
+<div><span>Motor load</span><span id="loopLoad"></span></div>
+<label for="loopViscosity">Relative viscosity</label>
+<div><input id="loopViscosity" type="range" min="0.5" max="2" value="1" step="0.05"><span id="viscosityValue">1×</span></div>
+<p>Violet · simplified cohesin. Length counts linker DNA inside the loop. Load is relative to motor stall.</p>
+</div>
 <div id="copySeed"></div>
 <div id="localCount"></div>
 </div>

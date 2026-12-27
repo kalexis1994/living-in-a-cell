@@ -1,11 +1,17 @@
 #version 300 es
 precision highp float;
+#ifndef LIPID_INSTANCES
 layout(location=0) in vec4 first;
 layout(location=1) in vec4 second;
 layout(location=2) in vec2 identities;
 layout(location=3) in float coreId;
 layout(location=4) in float bondClass;
 layout(location=5) in vec4 motionSites;
+#else
+const float coreId=0.;
+uniform vec3 edges[50];
+uniform int edgeCount;
+#endif
 // Single, double, triple, aromatic. These weights are artistic controls.
 const float smoothingWeights[4]=float[4](0.65,0.85,1.0,0.80);
 uniform vec3 speciesColors[5];
@@ -37,7 +43,21 @@ vec3 endpointColor(float code,float d){
     ivec3 identity=ivec3(element,mod(floor(code/32.),8.),floor(code/256.));
     return molecularColor(identity,d,int(coreId),0.);
 }
+#ifdef LIPID_INSTANCES
+#include "lipid_instances.glsl"
+#endif
 void main(){
+#ifdef LIPID_INSTANCES
+    vec3 edge=edges[gl_InstanceID%edgeCount];
+    int lipid=gl_InstanceID/edgeCount;
+    vec4 first=lipidSphere(lipid,int(edge.x));
+    vec4 second=lipidSphere(lipid,int(edge.y));
+    vec2 identities=vec2(dot(templateSites[int(edge.x)*2+1].xy,vec2(1.,32.)),
+                         dot(templateSites[int(edge.y)*2+1].xy,vec2(1.,32.)));
+    float bondClass=edge.z;
+    vec3 a=first.xyz;
+    vec3 b=second.xyz;
+#else
     vec3 a=first.xyz;
     vec3 b=second.xyz;
     if(gpuMotion){
@@ -46,6 +66,7 @@ void main(){
         a+=thermalOffset(a,int(motionSites.x),motionSites.z,weight);
         b+=thermalOffset(b,int(motionSites.y),motionSites.w,weight);
     }
+#endif
     halfAxis=mat3(view)*((b-a)*.5);
     float halfLength=length(halfAxis);
     projectAtom(vec4((a+b)*.5,max(first.w,second.w)+halfLength));

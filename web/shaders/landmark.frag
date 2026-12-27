@@ -16,7 +16,7 @@ void main(){
     float distanceToEye=along-sqrt(delta);
     if(distanceToEye<.005 || distanceToEye>=fluidLimit)discard;
     if(silhouettePass){
-        float opacity=smoothstep(8.,75.,distanceToEye)*(1.-smoothstep(70.,fluidLimit,distanceToEye));
+        float opacity=smoothstep(8.,75.,distanceToEye)*shadowWeight(distanceToEye);
         // A grazing ray crosses less material than a ray through the center.
         float chordFraction=clamp(sqrt(delta)/radius,0.,1.);
         pixel=vec4(0.,0.,.68*opacity*chordFraction,0.);

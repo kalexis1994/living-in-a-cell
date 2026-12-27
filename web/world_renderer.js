@@ -1,3 +1,7 @@
+import {bilayerRenderer,openingUniforms} from "./bilayer_renderer.js";
+import {lipidInstances} from "./lipid_instances.js";
+import {opticalVolumes} from "./optical_volume.js";
+import {createPoreRenderer} from "./pore_renderer.js";
 import {thermalRenderer} from "./thermal_renderer.js";
 import {bondSurfacePass} from "./bond_surface_pass.js";
 import {vesicleSilhouettes} from "./vesicle_silhouettes.js";
@@ -6,16 +10,14 @@ import {PlasmaMembrane,WorldScenery} from "./pkg/living_in_a_cell.js";
 import {liquidRenderer} from "./liquid_renderer.js";
 import {configureMolecularMaterial,nuclearRenderer} from "./nuclear_renderer.js";
 import {translate} from "./localization.js";
-import {compileProgram,sphereBatch} from "./renderer.js";
+import {compileProgram,sphereBatch,visibilityRange} from "./renderer.js";
 
-export async function createWorldRenderer(canvas,world,seed,genome){
+export async function createWorldRenderer(canvas,world,seed,genome,redraw){
     const gl=canvas.getContext("webgl2",{antialias:true});
     if(!gl) throw Error(translate("WebGL2 unavailable"));
     const particles=await compileProgram(gl,"landmark","atom");
     const shell=await compileProgram(gl,"compartment");
     const lamp=[.965,.735,1.25];
-    // The membrane still streams moving leaflet sites every frame. Keep its
-    // faster CPU path by default and allow either backend for comparisons.
     const backend=new URLSearchParams(location.search).get("thermal");
     const genomeMotion=thermalRenderer(gl,world,genome,9,backend!=="cpu");
     const chromatin=await nuclearRenderer(gl,genome,lamp,genomeMotion);
@@ -24,18 +26,41 @@ export async function createWorldRenderer(canvas,world,seed,genome){
     });
     const scenery=new WorldScenery(seed);
     const procedural=new PlasmaMembrane(seed);
-    const membraneMotion=thermalRenderer(gl,world,procedural,10,backend==="gpu");
+    const membraneMotion=thermalRenderer(gl,world,procedural,10,backend!=="cpu");
+    const drawInstances=membraneMotion && await lipidInstances(gl,procedural,lamp,membraneMotion);
+    const outer=PlasmaMembrane.nuclear_layer(seed,false);
+    const inner=PlasmaMembrane.nuclear_layer(seed,true);
+    const volumes=await opticalVolumes(gl);
+    const bilayer=await bilayerRenderer(gl,procedural);
+    const pores=await createPoreRenderer(gl,seed,[outer,inner],lamp,redraw,volumes,world);
+    let gridCenter;
+    const uploadChromatin=volumes.add({
+        size:[128,128,128],channels:1,voxel:4,near:22,far:208,density:.52,
+        palette:[.36,.65,.72,0,0,0,0,0,0,0,0,0],
+        frames:()=>{
+            const [x,y,z]=world.world_eye();
+            return new Float32Array([x-gridCenter[0],y-gridCenter[1],z-gridCenter[2],1,0,0,0,1,0,0,0,1]);
+        }
+    });
+    function updateChromatinVolume(){
+        const eye=world.world_eye();
+        if(gridCenter && eye.every((v,i)=>Math.abs(v-gridCenter[i])<42))return;
+        gridCenter=eye.map(v=>Math.round(v/32)*32);
+        uploadChromatin(Math.hypot(...eye)<world.nuclear_radius()*1.25?
+            genome.optical_volume(gridCenter):new Uint8Array());
+    }
+    const worldLayers=[procedural,outer,inner];
     let membrane=procedural;
     let measured,drawPatch;
     function showMeasured(enabled){
         if(enabled && !measured){
             measured=new PlasmaMembrane(seed);
-            drawPatch=surface(false,world.cell_radius(),[.22,.72,.77],measured.load_hela_patch());
+            drawPatch=surface(false,world.cell_radius(),measured.load_hela_patch());
         }
         membrane=enabled?measured:procedural;
     }
     const drawRegion=await registeredSurfaces(gl);
-    const drawVesicleSurfaces=await vesicleSilhouettes(gl);
+    const vesicleSurfaces=await vesicleSilhouettes(gl);
     const vesicleShadow=await compileProgram(gl,"endosome","atom");
     const vesicleLens=gl.getUniformLocation(vesicleShadow.program,"focal");
     const registeredSlot=gl.getUniformLocation(vesicleShadow.program,"registered");
@@ -53,6 +78,11 @@ export async function createWorldRenderer(canvas,world,seed,genome){
     }
     const drawNuclearBonds=await bondSurfacePass(gl,genome.fog_horizon(),lamp,false,genomeMotion);
     let nuclearAtoms=false;
+    const cohesin=await compileProgram(gl,"chromatin","cohesin");
+    configureMolecularMaterial(gl,cohesin.program,genome.fog_horizon(),lamp);
+    const cohesinLens=gl.getUniformLocation(cohesin.program,"focal");
+    const drawCohesin=sphereBatch(gl);
+    let looping=false,assembling=false;
     const drawLipids=sphereBatch(gl);
     const drawBonds=await bondSurfacePass(gl,membrane.atom_horizon(),lamp,true,membraneMotion);
     let bondBlend=1;
@@ -61,22 +91,22 @@ export async function createWorldRenderer(canvas,world,seed,genome){
     configureMolecularMaterial(gl,lipidMaterial.program,membrane.atom_horizon(),lamp);
     gl.uniform1i(gl.getUniformLocation(lipidMaterial.program,"lipidPass"),1);
     const animateLipids=membraneMotion?.(lipidMaterial.program);
-    let membraneActive=false;
+    let bilayerVisible=false,membraneActive=false,nearEnvelope=false,poreVisible=false;
     const drawScene=sphereBatch(gl);
     const drawTranslation=sphereBatch(gl);
 
     const particleLens=gl.getUniformLocation(particles.program,"focal");
     const shellLens=gl.getUniformLocation(shell.program,"focal");
-    const shellShadow=gl.getUniformLocation(shell.program,"silhouettePass");
+    const setOpenings=openingUniforms(gl,shell.program);
     gl.useProgram(shell.program);
     gl.uniform1f(gl.getUniformLocation(shell.program,"cellRadius"),world.cell_radius());
     const particleShadow=gl.getUniformLocation(particles.program,"silhouettePass");
     const radius=gl.getUniformLocation(shell.program,"radius");
-    const color=gl.getUniformLocation(shell.program,"tint");
+
     gl.enable(gl.DEPTH_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
 
-    function surface(nuclear,size,tint,vertices=world.surface(seed,nuclear)){
+    function surface(nuclear,size,vertices=world.surface(seed,nuclear)){
         const layout=gl.createVertexArray();
         gl.bindVertexArray(layout);
         gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -86,21 +116,21 @@ export async function createWorldRenderer(canvas,world,seed,genome){
             gl.vertexAttribPointer(index,3,gl.FLOAT,false,24,index*12);
         }
         return (shadow=false)=>{
-            if(!shadow && !scenery.surface_visible(world,nuclear))return;
+
             gl.bindVertexArray(layout);
 
-            gl.uniform1f(radius,size);
-            gl.uniform3fv(color,tint);
+            if(shadow)gl.uniform1f(radius,size);
             gl.drawArrays(gl.TRIANGLE_STRIP,0,vertices.length/6);
         };
     }
-    const nuclearEnvelope=surface(true,world.nuclear_radius(),[.46,.36,.86]);
-    const plasmaMembrane=surface(false,world.cell_radius(),[.22,.72,.77]);
+    const nuclearEnvelope=[outer,inner].map(layer=>
+        surface(true,world.nuclear_radius(),layer.layer_mesh()));
+    const plasmaMembrane=surface(false,world.cell_radius());
     let initialized=false;
     function finish(view,focal,time){
         liquid.finish(view,membrane===measured || !!field,false,field?.registered()?[.95,.53,2.3]:lamp,focal,time);
     }
-    function draw(view,focal,time,inspector){
+    function draw(view,focal,time,inspector,seconds){
         const ratio=Math.min(devicePixelRatio,2);
         const width=Math.round(canvas.clientWidth*ratio);
         const height=Math.round(canvas.clientHeight*ratio);
@@ -112,6 +142,9 @@ export async function createWorldRenderer(canvas,world,seed,genome){
         }
         const patchOnly=membrane===measured || !!field;
         if(field)elevation=field.localize(world,membrane,time);
+        assembling=!patchOnly && genome.update_assembly(world,seconds);
+        looping=!patchOnly && genome.update_loop(world,seconds);
+        const movingTails=!patchOnly && genome.advance_tails(world,time,seconds);
         const visible=patchOnly?[]:scenery.visible_particles(world);
         const activity=!patchOnly && world.ribosome_distance()<2600?world.translation(time):null;
         function drawParticles(shadow){
@@ -122,53 +155,97 @@ export async function createWorldRenderer(canvas,world,seed,genome){
             if(visible.length)shadow?drawScene(visible):drawScene.replay();
             if(activity)shadow?drawTranslation(activity):drawTranslation.replay();
         }
-        function drawMembranes(shadow){
+        const reach=visibilityRange(gl);
+        if(field)vesicleSurfaces.prepare(field,world,time,width/height,focal,reach);
+        bilayerVisible=!patchOnly && procedural.within_bilayer_range(world,reach);
+        const nuclearVisible=!patchOnly && scenery.surface_visible(world,true);
+        const openings=nuclearVisible?outer.visible_openings(world):null;
+        function drawMembraneShadows(){
             if(field){
-                if(field.registered())drawRegion(view,width/height,focal,shadow);
-                if(shadow){
-                    drawVesicleSurfaces(field,world,view,width/height,focal,time);
-                    if(field.registered())return;
-                    vesicleShadow.activate(view,width/height);
-                    gl.uniform1f(vesicleLens,focal);
-                    gl.uniform1i(registeredSlot,field.registered());
-                    if(shells){drawVesicles(shells);shells=null;}
-                    else drawVesicles.replay();
-                }
+                if(field.registered())drawRegion(view,width/height,focal,true);
+                vesicleSurfaces.draw(field,view,width/height,focal);
+                if(field.registered())return;
+                vesicleShadow.activate(view,width/height);
+                gl.uniform1f(vesicleLens,focal);
+                gl.uniform1i(registeredSlot,false);
+                if(shells){drawVesicles(shells);shells=null;}
+                else drawVesicles.replay();
                 return;
             }
             shell.activate(view,width/height);
             gl.uniform1f(shellLens,focal);
-            gl.uniform1i(shellShadow,shadow);
+            setOpenings(openings);
             if(patchOnly){
-                if(shadow)drawPatch(true);
+                drawPatch(true);
                 return;
             }
-            nuclearEnvelope(shadow);
-            if(shadow)plasmaMembrane(true);
+            for(const drawLayer of nuclearEnvelope)drawLayer(true);
+            plasmaMembrane(true);
         }
+        const scaffold=!patchOnly && outer.near_pore_volume(world)?pores.update(world,view,width/height,focal,time):null;
+        poreVisible=!!scaffold && pores.visible;
         const continuous=bondBlend>0;
-        membrane.set_gpu_motion(!!membraneMotion);
-        membrane.set_continuous_surface(continuous);
-        const lipids=membrane.particles(world,time,width/height,focal);
-        membraneActive=lipids.length>0;
+        const layers=patchOnly?[membrane]:worldLayers;
+        const batches=layers.map(layer=>{
+            layer.set_lipid_instancing(!!drawInstances);
+            layer.set_gpu_motion(!!membraneMotion);
+            layer.set_continuous_surface(continuous);
+            const sites=layer.particles(world,time,width/height,focal);
+            const bonded=drawInstances && layer.lipid_instances(true);
+            const spheres=drawInstances && layer.lipid_instances(false);
+            return {sites,bonded,spheres,visible:!!(sites.length || bonded?.length || spheres?.length)};
+        });
+        membraneActive=batches.some(batch=>batch.visible);
+        nearEnvelope=!patchOnly && batches.slice(1).some(batch=>batch.visible);
+        if(!patchOnly)updateChromatinVolume();
+        const plasmaVisible=!patchOnly && scenery.surface_visible(world,false);
+        function drawBilayers(){
+            if(field){
+                vesicleSurfaces.draw(field,view,width/height,focal,bilayer.vesicle);
+                return;
+            }
+            if(nuclearVisible){
+                bilayer.surface(view,width/height,focal,openings);
+                for(const drawLayer of nuclearEnvelope)drawLayer();
+            }
+            if(plasmaVisible || patchOnly){
+                bilayer.surface(view,width/height,focal);
+                if(patchOnly)drawPatch();
+                else plasmaMembrane();
+            }
+        }
+        const projection=volumes.project(view,width/height,focal,field?time:membrane,
+            plasmaVisible || nuclearVisible || patchOnly?drawBilayers:null,patchOnly);
         liquid.updateFiber(view,patchOnly?[]:genome.fiber_density(world),focal,()=>{
-            drawMembranes(true);
+            drawMembraneShadows();
             drawParticles(true);
-        },membrane);
+        },layers,projection);
         gl.bindFramebuffer(gl.FRAMEBUFFER,liquid.target);
         gl.viewport(0,0,width,height);
         gl.clearColor(0,0,0,0);
         gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         drawParticles(false);
-        if(membraneActive){
+        if(scaffold)pores.draw(view,width/height,focal);
+        for(const [index,{sites:lipids,bonded,spheres}] of batches.entries()){
+            if(drawInstances){
+                drawInstances(bonded,true,view,width/height,focal,time,bondBlend);
+                drawInstances(spheres,false,view,width/height,focal,time,bondBlend);
+            }
+            if(!lipids.length)continue;
             lipidMaterial.activate(view,width/height);
             gl.uniform1f(lipidLens,focal);
             animateLipids?.(time);
             drawLipids(lipids);
-            if(continuous)drawBonds(view,width/height,focal,membrane.bond_instances(),bondBlend,time);
+            if(continuous)drawBonds(view,width/height,focal,layers[index].bond_instances(),bondBlend,time);
         }
-        nuclearAtoms=!patchOnly && chromatin.molecules(world,view,width/height,focal,continuous,time);
-        if(nuclearAtoms && continuous)drawNuclearBonds(view,width/height,focal,chromatin.refreshed?genome.bond_instances():null,bondBlend,time);
+        const nuclearTime=assembling?genome.assembly_time():time;
+        nuclearAtoms=!patchOnly && chromatin.molecules(world,view,width/height,focal,continuous,nuclearTime,looping || assembling || movingTails);
+        if(nuclearAtoms && continuous)drawNuclearBonds(view,width/height,focal,chromatin.refreshed?genome.bond_instances():null,bondBlend,nuclearTime);
+        if(looping){
+            cohesin.activate(view,width/height);
+            gl.uniform1f(cohesinLens,focal);
+            drawCohesin(genome.cohesin_sites());
+        }
         if(!patchOnly && inspector && world.distance()<2600){
             gl.activeTexture(gl.TEXTURE1);
             inspector.render(view);
@@ -176,16 +253,20 @@ export async function createWorldRenderer(canvas,world,seed,genome){
         gl.enable(gl.BLEND);
         gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        drawMembranes(false);
+        if(field?.registered())drawRegion(view,width/height,focal,false);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
         finish(view,focal,time);
     }
-    return {draw,finish,scenery,showMeasured,setEndosomes,
+    return {draw,finish,scenery,showMeasured,setEndosomes,loadPore:pores.ensureLoaded,
         setBondBlend(value){bondBlend=Math.min(1,Math.max(0,value));},
+        get nearEnvelope(){return nearEnvelope;},
+        get envelopeRegion(){return outer.nuclear_region(world);},
         get atomsVisible(){return membraneActive || nuclearAtoms;},
         get elevation(){return elevation;},
         patchElevation:()=>membrane.patch_elevation(world),
-        get motionActive(){return membraneActive || !!field || (nuclearAtoms && chromatin.vibrating);},
-        get membraneActive(){return membraneActive || !!field;}};
+        get assembling(){return assembling;},
+        get looping(){return looping;},
+        get motionActive(){return poreVisible || assembling || looping || membraneActive || !!field || (nuclearAtoms && chromatin.vibrating);},
+        get membraneActive(){return membraneActive || bilayerVisible || !!field;}};
 }

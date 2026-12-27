@@ -13,5 +13,5 @@ void main(){
     // Cross the membrane without switching abruptly between the two faces.
     float side=facing>0.?1.-smoothstep(-3.,3.,elevation):smoothstep(-3.,3.,elevation);
     float opacity=.83*side*smoothstep(16.,32.,d)*shadowWeight(d)*smoothstep(0.,.55,abs(facing));
-    pixel=vec4(0.,0.,opacity,registered ? .66*opacity : 0.);
+    pixel=vec4(0.,side*membraneScatter(d,facing),opacity,registered ? .66*opacity : 0.);
 }

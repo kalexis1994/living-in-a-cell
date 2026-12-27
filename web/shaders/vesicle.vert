@@ -10,6 +10,7 @@ layout(location=7) in vec4 amplitudes;
 uniform mat4 view;
 uniform float focal;
 uniform float aspect;
+out vec3 materialPosition;
 out vec3 point;
 out vec3 surfaceNormal;
 flat out float elevation;
@@ -28,6 +29,7 @@ void main(){
         extent+=amplitudes[i]*sin(angle);
         gradient+=amplitudes[i]*cos(angle)*waves[i].xyz;
     }
+    materialPosition=sphere.xyz+radial*sphere.w;
     point=(view*vec4(sphere.xyz+extent*radial,1.)).xyz;
     surfaceNormal=mat3(view)*normalize(radial*(extent+dot(radial,gradient))-gradient);
     elevation=amplitudes.w;

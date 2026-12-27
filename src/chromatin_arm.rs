@@ -1,6 +1,7 @@
 //! Illustrative folded path, not an inferred chromosome conformation.
 mod atomic_motion;
 mod breathing;
+mod histone_tail;
 mod linker_path;
 mod nuclear_genome;
 mod territory;
@@ -17,6 +18,18 @@ use thermal_motion::ThermalMotion;
 use wasm_bindgen::prelude::*;
 
 const EXPOSED_COUNT: usize = 132;
+
+// The coarse core and the isolated particle share the same mass convention.
+fn reference_core_mass() -> f32 {
+    #[derive(serde::Deserialize)]
+    struct Masses {
+        pair_mass: f32,
+        histone_mass: f32,
+    }
+    let masses: Masses = serde_json::from_str(include_str!("../recipes/nucleosome_assembly.json"))
+        .expect("Invalid assembly masses");
+    147. * masses.pair_mass + 8. * masses.histone_mass
+}
 
 struct Core {
     center: Vec3,
@@ -360,12 +373,16 @@ impl ChromatinArm {
     }
     pub fn advance_thermal(&mut self, world: &Explorer, seconds: f32, temperature: f32) -> bool {
         let eye = world.camera.position;
-        let changed = self.motion.advance(
+        let changed = self.motion.advance_coupled(
             &self.cores,
             eye,
             seconds,
             temperature,
             Some(&mut self.linkers.breathing),
+            |motion, core, step| {
+                self.atomic
+                    .exchange_impulses(motion, &self.cores, core, step)
+            },
         );
         if changed
             || self.motion.active_count() == 0
@@ -447,6 +464,7 @@ impl ChromatinArm {
         world.camera.face_origin();
     }
     pub fn reset_thermal(&mut self) {
+        self.atomic.reset_tails();
         self.motion = ThermalMotion::new(&self.cores, self.seed);
         self.linkers.reset_motion();
         self.linkers.breathing.reset_loads();

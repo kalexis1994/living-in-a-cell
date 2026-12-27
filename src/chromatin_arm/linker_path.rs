@@ -728,6 +728,14 @@ fn place_frames(plan: &Guide, modes: [f32; 4]) -> Vec<Placement> {
     let mut frames = Vec::with_capacity(plan.pairs + 2);
     let correction = transport(&plan.points, &plan.anchors, plan.pairs, &mut frames);
     let roll = correction + TAU * ((plan.roll - correction) / TAU).round();
+    finish_frames(plan, modes, frames, roll)
+}
+fn finish_frames(
+    plan: &Guide,
+    modes: [f32; 4],
+    mut frames: Vec<Placement>,
+    roll: f32,
+) -> Vec<Placement> {
     for (k, f) in frames.iter_mut().enumerate() {
         let t = k as f32 / (plan.pairs - 1) as f32;
         let (sine, cosine) = (t * std::f32::consts::PI).sin_cos();
@@ -744,4 +752,107 @@ fn place_frames(plan: &Guide, modes: [f32; 4]) -> Vec<Placement> {
     }
     frames.extend([plan.anchors.start, plan.anchors.end]);
     frames
+}
+
+// A sliding DNA contact splits a linker into a reservoir and the arm inside
+// the loop. Keep both terminal frames and the integer pair count throughout.
+pub(super) struct SlidingLink {
+    pub bow: Vec3,
+    pub gate: Vec3,
+    pub up: Vec3,
+    pub incoming: bool,
+    pub pairs: usize,
+    pub roll: f32,
+}
+
+impl SlidingLink {
+    fn curve(&self, anchors: Anchors, slack: f32) -> [Vec3; SAMPLES + 1] {
+        let start = anchors.start.origin + anchors.start.rotation * Vec3::Z * RISE;
+        let end = anchors.end.origin - anchors.end.rotation * Vec3::Z * RISE;
+        let axis = if self.incoming { self.up } else { -self.up };
+        let split = if self.incoming { 14 } else { 10 };
+        let mut points = [Vec3::ZERO; SAMPLES + 1];
+        points[0] = anchors.start.origin;
+        points[SAMPLES] = anchors.end.origin;
+        for (i, point) in points.iter_mut().enumerate().take(SAMPLES).skip(1) {
+            let before = i <= split;
+            let (a, b, enter, leave, t) = if before {
+                (
+                    start,
+                    self.gate,
+                    anchors.start.rotation * Vec3::Z,
+                    axis,
+                    (i - 1) as f32 / (split - 1) as f32,
+                )
+            } else {
+                (
+                    self.gate,
+                    end,
+                    axis,
+                    anchors.end.rotation * Vec3::Z,
+                    (i - split) as f32 / (SAMPLES - 1 - split) as f32,
+                )
+            };
+            let handle = (a.distance(b) * 0.38).clamp(1., 4.5);
+            let s = 1. - t;
+            *point = a * s.powi(3)
+                + (a + enter * handle) * (3. * s * s * t)
+                + (b - leave * handle) * (3. * s * t * t)
+                + b * t.powi(3);
+            let envelope = 16. * s * s * t * t;
+            if before == self.incoming {
+                *point -= self.up * (envelope * slack);
+            } else {
+                *point += self.bow * envelope;
+            }
+        }
+        points
+    }
+
+    pub fn prepare(gate: Vec3, up: Vec3, incoming: bool, a: &Core, b: &Core) -> Self {
+        let mut link = Self {
+            bow: Vec3::ZERO,
+            gate,
+            up,
+            incoming,
+            pairs: 0,
+            roll: 0.,
+        };
+        let anchors = Anchors::new(a, b);
+        let length = arc_lengths(&link.curve(anchors, 0.))[SAMPLES];
+        link.pairs = (length / RISE).ceil() as usize + 2;
+        assert!(link.pairs <= MAX_PAIRS);
+        link
+    }
+
+    pub fn frames(&mut self, a: &Core, b: &Core) -> (Vec<Placement>, f32) {
+        let anchors = Anchors::new(a, b);
+        let target = (self.pairs + 1) as f32 * RISE;
+        let (mut lo, mut hi) = (0., 20.);
+        for _ in 0..14 {
+            let mid = 0.5 * (lo + hi);
+            if arc_lengths(&self.curve(anchors, mid))[SAMPLES] < target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let points = self.curve(anchors, (lo + hi) * 0.5);
+        let lengths = arc_lengths(&points);
+        let inside = if self.incoming {
+            lengths[SAMPLES] - lengths[14]
+        } else {
+            lengths[10]
+        };
+        let mut frames = Vec::with_capacity(self.pairs + 2);
+        let correction = transport(&points, &anchors, self.pairs, &mut frames);
+        self.roll = correction + TAU * ((self.roll - correction) / TAU).round();
+        let guide = Guide {
+            points,
+            anchors,
+            pairs: self.pairs,
+            roll: self.roll,
+        };
+        (finish_frames(&guide, [0.; 4], frames, self.roll), inside)
+    }
 }

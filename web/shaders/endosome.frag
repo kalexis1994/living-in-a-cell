@@ -19,5 +19,5 @@ void main(){
     // The molecular density pass takes over inside the local streaming horizon.
     float fade=smoothstep(16.,32.,distanceNm)*shadowWeight(distanceNm);
     float opacity=.83*fade*smoothstep(0.,.55,halfChord/radius);
-    pixel=vec4(0.,0.,opacity,registered ? .66*opacity : 0.);
+    pixel=vec4(0.,membraneScatter(distanceNm,halfChord/radius),opacity,registered ? .66*opacity : 0.);
 }

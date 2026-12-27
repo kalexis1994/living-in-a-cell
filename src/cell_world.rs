@@ -82,7 +82,7 @@ pub fn approach_distance(center: Vec3, spheres: &[f32]) -> f32 {
         .fold(0., f32::max)
 }
 
-fn direction(index: i32, count: i32) -> Vec3 {
+pub(crate) fn direction(index: i32, count: i32) -> Vec3 {
     let height = 1. - 2. * (index as f32 + 0.5) / count as f32;
     let radial = (1. - height * height).sqrt();
     let (sine, cosine) = (index as f32 * 2.3999631).sin_cos();
@@ -153,19 +153,9 @@ pub fn scenery(seed: u32) -> Vec<f32> {
     let nucleus = Boundary::new(seed, true);
     let mut scene = Particles::default();
     scene.globule(NUCLEOLUS, 465., 0xa684d9);
-    for i in 0..1600 {
-        let normal = (direction(i, 1600) + random.direction() * 0.039).normalize();
-        let center = normal * nucleus.extent(normal);
-        if i % 4 == 0 {
-            let tangent = normal.any_orthonormal_vector();
-            for bead in 0..8 {
-                scene.add(
-                    center + Quat::from_axis_angle(normal, TAU * bead as f32 / 8.) * tangent * 48.,
-                    21.,
-                    0xd7c2ff,
-                );
-            }
-        }
+    // Preserve the seeded landmark stream formerly consumed by pore markers.
+    for _ in 0..1600 {
+        random.direction();
     }
     scene.mitochondrion(MITOCHONDRION, Quat::from_rotation_z(0.43), &mut random);
     let mut occupied = vec![(MITOCHONDRION, 1150.), (RIBOSOME, 130.)];

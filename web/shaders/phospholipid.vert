@@ -15,6 +15,14 @@ out vec3 direction;
 #include "thermal_motion.glsl"
 
 #include "membrane_color.glsl"
+#ifdef LIPID_INSTANCES
+#include "lipid_instances.glsl"
+void main(){
+    int site=gl_InstanceID%50;
+    projectAtom(lipidSphere(gl_InstanceID/50,site));
+    color=membraneColor(vec3(templateSites[site*2+1].xy,0.),length(center));
+}
+#else
 void main(){
     vec4 moved=sphere;
     vec3 chemistry=identity;
@@ -26,3 +34,4 @@ void main(){
     projectAtom(moved);
     color=membraneColor(chemistry,length(center));
 }
+#endif

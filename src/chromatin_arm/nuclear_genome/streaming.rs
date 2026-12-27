@@ -1,17 +1,23 @@
+use super::super::thermal_motion::{DRAG, INVERSE_INERTIA};
 use super::super::{
     AtomBlock, BLOCK_SIZE, append_linker, atom_blocks,
+    histone_tail::Tail,
     linker_path::{CORE_END, MAX_PAIRS, Placement, local_linker},
     reference_core,
 };
 use super::{COPIES, ENTRY, Genome, TILE_WIDTH};
+use crate::elastic_strand::{BodyImpulse, Recoil};
 use crate::thermal_modes::{RANGE, thermal_wave};
 use crate::{Explorer, covalent_topology::BondKind};
-use glam::{Mat3, Vec3, vec2};
+use glam::{Mat3, Quat, Vec3, vec2};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
+#[path = "assembly.rs"]
+mod assembly;
 #[path = "surface_catalog.rs"]
 mod surface_catalog;
+use assembly::Assembly;
 use surface_catalog::{SurfaceCatalog, endpoint};
 
 const HORIZON: f32 = 28.;
@@ -21,9 +27,84 @@ struct LocalCore {
     linker: Vec<Placement>,
 }
 
+struct MovingTails {
+    recoil: Recoil,
+    previous: Placement,
+    mass: f32,
+    tails: Vec<Tail>,
+    segments: Vec<Placement>,
+}
+
+impl MovingTails {
+    fn advance(&mut self, parent: Placement, time: f32, seconds: f32, viscosity: f32) {
+        let steps = (seconds * 120.).ceil() as usize;
+        for step in 1..=steps {
+            let dt = seconds / steps as f32;
+            let t = step as f32 / steps as f32;
+            let field = crate::thermal_modes::CollectiveMotion::new(time - seconds * (1. - t));
+            self.recoil.drift(dt, 24., DRAG * viscosity);
+            let pose = displaced(
+                Placement {
+                    origin: self.previous.origin.lerp(parent.origin, t),
+                    rotation: self.previous.rotation.slerp(parent.rotation, t),
+                },
+                &self.recoil,
+            );
+            let mut impulse = BodyImpulse::default();
+            for tail in &mut self.tails {
+                let (lever, reaction) = tail.advance(pose, Some(&field), dt, viscosity, 1.);
+                impulse.add_at(lever, reaction);
+            }
+            self.recoil
+                .kick(impulse, self.mass, self.mass / INVERSE_INERTIA);
+        }
+        self.previous = parent;
+        let parent = displaced(parent, &self.recoil);
+        self.segments.clear();
+        for tail in &self.tails {
+            for hinge in &tail.hinges {
+                self.segments.push(Placement {
+                    origin: parent.origin + parent.rotation * hinge.translation,
+                    rotation: parent.rotation * hinge.rotation,
+                });
+            }
+        }
+    }
+}
+
+fn displaced(pose: Placement, recoil: &Recoil) -> Placement {
+    Placement {
+        origin: pose.origin + recoil.offset,
+        rotation: Quat::from_scaled_axis(recoil.tilt) * pose.rotation,
+    }
+}
+
+// Carry each endpoint rigidly with its core. Blend only the interior,
+// leaving pair identity and the two terminal phosphate frames intact.
+fn apply_recoil(
+    frame: Placement,
+    center: Vec3,
+    state: Option<&MovingTails>,
+    weight: f32,
+) -> Placement {
+    let Some(state) = state else { return frame };
+    let turn = Quat::from_scaled_axis(state.recoil.tilt * weight);
+    let relative = frame.origin - center;
+    Placement {
+        origin: frame.origin + (turn * relative - relative) + state.recoil.offset * weight,
+        rotation: turn * frame.rotation,
+    }
+}
+
 #[wasm_bindgen]
 pub struct NuclearGenome {
     genome: Genome,
+    viscosity: f32,
+    assembly: Assembly,
+    assembling: bool,
+    assembly_started: bool,
+    sites: Vec<super::extrusion::Site>,
+    active_site: Option<usize>,
     atlas: Vec<f32>,
     catalog: SurfaceCatalog,
     time: f32,
@@ -32,6 +113,11 @@ pub struct NuclearGenome {
     continuous: bool,
     bonds: Vec<f32>,
     core_blocks: Vec<AtomBlock>,
+    flexible_blocks: Vec<AtomBlock>,
+    tail_template: Vec<Tail>,
+    core_mass: f32,
+    displaced_cores: BTreeMap<(usize, usize), LocalCore>,
+    moving_tails: BTreeMap<(usize, usize), MovingTails>,
     linker_blocks: Vec<AtomBlock>,
     local: BTreeMap<(usize, usize), LocalCore>,
     last_eye: Option<Vec3>,
@@ -89,7 +175,36 @@ impl NuclearGenome {
                 block
             })
             .collect();
+        let assembly = Assembly::new(pdb, &reference.atoms, reference.path, seed)?;
+        // Preserve the original bond catalog boundaries when splitting off a hinge.
+        let mut flexible_blocks = Vec::new();
+        for block in &core_blocks {
+            let mut first = block.first;
+            while first < block.first + block.count {
+                let mut end = first + 1;
+                while end < block.first + block.count
+                    && assembly.segment(first) == assembly.segment(end)
+                {
+                    end += 1;
+                }
+                flexible_blocks.extend(atom_blocks(&reference.atoms[first * 8..end * 8], first));
+                first = end;
+            }
+        }
         Ok(Self {
+            viscosity: 1.,
+            tail_template: assembly.tail_template(),
+            core_mass: super::super::reference_core_mass(),
+            displaced_cores: BTreeMap::new(),
+            moving_tails: BTreeMap::new(),
+            flexible_blocks,
+            assembly,
+            assembling: false,
+            assembly_started: false,
+            sites: (0..COPIES)
+                .map(|copy| super::extrusion::Site::new(&genome, copy))
+                .collect(),
+            active_site: None,
             genome,
             atlas: reference.atoms,
             catalog: SurfaceCatalog::new(pdb, template)?,
@@ -122,6 +237,54 @@ impl NuclearGenome {
     pub fn copy_count(&self) -> usize {
         self.genome.copies.len()
     }
+    // Optical occupancy only, independent of the active nucleosome solver.
+    // The 4 nm lattice stays fixed in world space across camera refreshes.
+    pub fn optical_volume(&self, center: &[f32]) -> Vec<u8> {
+        let center = Vec3::from_slice(center);
+        let low = center - Vec3::splat(256.);
+        let first = ((low - Vec3::splat(12.)) / TILE_WIDTH).floor().as_ivec3();
+        let last = ((center + Vec3::splat(268.)) / TILE_WIDTH)
+            .floor()
+            .as_ivec3();
+        let mut volume = Vec::new();
+        for z in first.z..=last.z {
+            for y in first.y..=last.y {
+                for x in first.x..=last.x {
+                    let Some(&id) = self.genome.spatial.get(&glam::ivec3(x, y, z)) else {
+                        continue;
+                    };
+                    let tile = &self.genome.tiles[id];
+                    let count = self.genome.folds[tile.fold]
+                        .path
+                        .len()
+                        .min(self.genome.copies[tile.copy].count - tile.first);
+                    for index in tile.first..tile.first + count {
+                        let position =
+                            (self.genome.center(tile.copy, index) - low) / 4. - Vec3::splat(0.5);
+                        let base = position.floor().as_ivec3();
+                        if base.min_element() < 0 || base.max_element() > 126 {
+                            continue;
+                        }
+                        if volume.is_empty() {
+                            volume.resize(128 * 128 * 128, 0u8);
+                        }
+                        let t = position - base.as_vec3();
+                        let start = (base.x + 128 * (base.y + 128 * base.z)) as usize;
+                        for (dz, wz) in [1. - t.z, t.z].into_iter().enumerate() {
+                            for (dy, wy) in [1. - t.y, t.y].into_iter().enumerate() {
+                                for (dx, wx) in [1. - t.x, t.x].into_iter().enumerate() {
+                                    let cell = &mut volume[start + dx + 128 * (dy + 128 * dz)];
+                                    *cell =
+                                        cell.saturating_add((255. * wx * wy * wz).round() as u8);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        volume
+    }
     pub fn volume_width(&self) -> f32 {
         64. * TILE_WIDTH
     }
@@ -130,7 +293,8 @@ impl NuclearGenome {
         for tile in &self.genome.tiles {
             let cell = tile.cell + glam::IVec3::splat(32);
             // Optical mass depends on occupancy, never the chromosome number.
-            let occupied = (self.genome.copies[tile.copy].count - tile.first).min(super::CAPACITY);
+            let occupied = (self.genome.copies[tile.copy].count - tile.first)
+                .min(self.genome.folds[tile.fold].path.len());
             data[(cell.x + 64 * (cell.y + 64 * cell.z)) as usize] =
                 (occupied * 80 / super::CAPACITY) as u8;
         }
@@ -150,6 +314,233 @@ impl NuclearGenome {
     }
     pub fn bond_instances(&self) -> Vec<f32> {
         self.bonds.clone()
+    }
+    pub fn visit_assembly(&mut self, world: &mut Explorer) {
+        self.assembly_started = true;
+        world.camera.frame_dna(18., false);
+        world.camera.pivot = assembly::CENTER - Vec3::Y;
+        world.camera.position = world.camera.pivot + Vec3::Z * 18.;
+        world.camera.face_origin();
+        world.automatic_speed();
+    }
+    pub fn reset_assembly(&mut self) {
+        self.assembly.reset();
+    }
+    pub fn assembly_time(&self) -> f32 {
+        self.assembly.time()
+    }
+    pub fn assembly_status(&self) -> Vec<f32> {
+        self.assembly.status()
+    }
+    pub fn update_assembly(&mut self, world: &Explorer, seconds: f32) -> bool {
+        self.assembling =
+            self.assembly_started && world.camera.position.distance(assembly::CENTER) < 70.;
+        if self.assembling {
+            self.assembly.advance(seconds, self.viscosity);
+        }
+        self.assembling
+    }
+    pub fn visit_loop(&mut self, world: &mut Explorer, copy: usize) {
+        let copy = copy.min(COPIES - 1);
+        let site = self.sites[copy].load(&self.genome);
+        world.camera.frame_dna(19., false);
+        world.camera.pivot = site.base + site.up * 4.;
+        world.camera.position = world.camera.pivot - site.front * 17. + site.up * 6.;
+        world.camera.face_origin();
+        world.automatic_speed();
+    }
+
+    pub fn set_loop_viscosity(&mut self, value: f32) {
+        if value.is_finite() {
+            self.viscosity = value.clamp(0.5, 2.);
+        }
+    }
+    pub fn advance_tails(&mut self, world: &Explorer, time: f32, seconds: f32) -> bool {
+        let near =
+            |core: &LocalCore| core.pose.origin.distance_squared(world.camera.position) < 40. * 40.;
+        self.moving_tails
+            .retain(|key, _| self.local.get(key).is_some_and(near));
+        for (&key, core) in &self.local {
+            if !near(core) {
+                continue;
+            }
+            let state = self.moving_tails.entry(key).or_insert_with(|| MovingTails {
+                recoil: Recoil::default(),
+                previous: core.pose,
+                mass: self.core_mass,
+                tails: self.tail_template.clone(),
+                segments: Vec::new(),
+            });
+            state.advance(core.pose, time, seconds, self.viscosity);
+        }
+        self.displaced_cores.retain(|key, _| {
+            self.local.contains_key(key)
+                && (self.moving_tails.contains_key(key)
+                    || self.moving_tails.contains_key(&(key.0, key.1 + 1)))
+        });
+        for (&key, core) in &self.local {
+            let next_key = (key.0, key.1 + 1);
+            let left = self.moving_tails.get(&key);
+            let right = self.moving_tails.get(&next_key);
+            if left.is_none() && right.is_none() {
+                continue;
+            }
+            let pose = left.map_or(core.pose, |body| displaced(core.pose, &body.recoil));
+            let target = self
+                .displaced_cores
+                .entry(key)
+                .or_insert_with(|| LocalCore {
+                    pose,
+                    linker: Vec::new(),
+                });
+            target.pose = pose;
+            target.linker.clear();
+            let next_center = self
+                .local
+                .get(&next_key)
+                .map_or(core.pose.origin, |next| next.pose.origin);
+            let pairs = core.linker.len().saturating_sub(2);
+            for (i, &frame) in core.linker.iter().enumerate() {
+                let t = if i == pairs {
+                    0.
+                } else if i == pairs + 1 {
+                    1.
+                } else {
+                    i as f32 / (pairs - 1) as f32
+                };
+                let w = t * t * (3. - 2. * t);
+                let start = apply_recoil(frame, core.pose.origin, left, 1. - w);
+                target
+                    .linker
+                    .push(apply_recoil(start, next_center, right, w));
+            }
+        }
+        !self.moving_tails.is_empty()
+    }
+    pub fn update_loop(&mut self, world: &Explorer, seconds: f32) -> bool {
+        let eye = world.camera.position;
+        self.refresh(eye);
+        self.active_site = None;
+        let mut nearest = f32::INFINITY;
+        for (copy, window) in self.sites.iter_mut().enumerate() {
+            if eye.distance_squared(window.center) > 95. * 95. {
+                continue;
+            }
+            let model = window.load(&self.genome);
+            if eye.distance_squared(model.base) > 65. * 65. {
+                continue;
+            }
+            let distance = eye.distance_squared(model.base);
+            if distance < nearest {
+                nearest = distance;
+                self.active_site = Some(copy);
+            }
+            let index = model.index;
+            let state = model.advance(seconds, self.viscosity);
+            let previous = self.genome.pose(copy, index - 1);
+            self.local.insert(
+                (copy, index - 1),
+                LocalCore {
+                    pose: Placement {
+                        origin: previous.center,
+                        rotation: previous.rotation,
+                    },
+                    linker: state.incoming,
+                },
+            );
+            self.local.insert(
+                (copy, index),
+                LocalCore {
+                    pose: state.core,
+                    linker: state.outgoing,
+                },
+            );
+        }
+        self.active_site.is_some()
+    }
+    pub fn loop_status(&self) -> Vec<f32> {
+        self.active_site.map_or_else(Vec::new, |copy| {
+            let model = self.sites[copy].model.as_ref().unwrap();
+            model.status()
+        })
+    }
+    pub fn cohesin_sites(&self) -> Vec<f32> {
+        self.active_site.map_or_else(Vec::new, |copy| {
+            self.sites[copy].model.as_ref().unwrap().protein()
+        })
+    }
+    pub fn visit_fold(&self, world: &mut Explorer, copy: usize, region: usize) {
+        let copy = copy.min(COPIES - 1);
+        let index = self.genome.landmark(copy, region);
+        let target = self.genome.center(copy, index);
+        // Keep the same distance and lens across presets. Prefer sight lines
+        // with clearance from the neighboring cores of the folded fiber.
+        const VIEW_DISTANCE: f32 = 19.;
+        let mut neighbors = Vec::new();
+        self.genome.nearby(target, |c, i| {
+            let relative = self.genome.center(c, i) - target;
+            if relative.length_squared() > 36. * 36. {
+                return;
+            }
+            if (c, i) != (copy, index) {
+                neighbors.push((relative, 5.5));
+            }
+            if i + 1 < self.genome.copies[c].count {
+                let mut core = self.genome.pose(c, i);
+                let next = self.genome.pose(c, i + 1);
+                core.next = next.center + next.rotation * ENTRY;
+                let frames = local_linker(&core, &next);
+                for (pair, f) in frames[..frames.len() - 2].iter().enumerate().step_by(4) {
+                    let point =
+                        f.origin + f.rotation * Vec3::Z * (pair as f32 * crate::helix::RISE);
+                    neighbors.push((point - target, 1.2));
+                }
+            }
+        });
+        let mut best = f32::NEG_INFINITY;
+        let mut offset = Vec3::Z;
+        for x in -2..=2 {
+            for y in -2..=2 {
+                for z in -2..=2 {
+                    if x == 0 && z == 0 {
+                        continue;
+                    }
+                    let direction = Vec3::new(x as f32, y as f32, z as f32).normalize();
+                    let clearance = neighbors
+                        .iter()
+                        .map(|(p, radius)| {
+                            let closest = direction * p.dot(direction).clamp(5., VIEW_DISTANCE);
+                            p.distance(closest) - radius
+                        })
+                        .fold(VIEW_DISTANCE, f32::min);
+                    if clearance > best {
+                        best = clearance;
+                        offset = direction * VIEW_DISTANCE;
+                    }
+                }
+            }
+        }
+        world.camera.frame_dna(VIEW_DISTANCE, false);
+        world.camera.pivot = target;
+        world.camera.position = target + offset;
+        world.camera.face_origin();
+        world.automatic_speed();
+    }
+
+    // Report the closest resident site, independent of the chosen bookmark.
+    pub fn nearby_fold(&self, world: &Explorer) -> i32 {
+        let mut best = HORIZON * HORIZON;
+        let mut nearest = None;
+        for (&key, core) in &self.local {
+            let d = core.pose.origin.distance_squared(world.camera.position);
+            if d < best {
+                best = d;
+                nearest = Some(key);
+            }
+        }
+        nearest.map_or(-1, |(copy, index)| {
+            self.genome.tile_at(copy, index).fold.min(2) as i32
+        })
     }
     pub fn set_gpu_motion(&mut self, enabled: bool) {
         self.gpu_motion = enabled;
@@ -187,7 +578,37 @@ impl NuclearGenome {
         self.bonds.clear();
         self.offsets.clear();
         let collective = crate::thermal_modes::CollectiveMotion::new(self.time);
-        for (&(copy, index), local) in &self.local {
+        // The isolated reference fragment has its own placements and no genomic index.
+        let fragment = LocalCore {
+            pose: self.assembly.poses[0],
+            linker: Vec::new(),
+        };
+        let cores = self
+            .local
+            .iter()
+            .map(|(&key, local)| {
+                (
+                    key.0,
+                    key.1,
+                    self.displaced_cores.get(&key).unwrap_or(local),
+                    false,
+                )
+            })
+            .chain(self.assembling.then_some((0, 0, &fragment, true)));
+        for (copy, index, local, isolated) in cores {
+            let assembly = &self.assembly;
+            let moving = self.moving_tails.get(&(copy, index));
+            let pose_for = |id: usize, original: Placement| {
+                if isolated {
+                    assembly.poses[assembly.groups[id]]
+                } else {
+                    moving
+                        .and_then(|state| {
+                            assembly.segment(id).map(|segment| state.segments[segment])
+                        })
+                        .unwrap_or(original)
+                }
+            };
             // Identity stays in the map key. Only a small shading seed goes to the GPU.
             let tint = ((self.genome.copies[copy].seed ^ index as u32) & 0xffffff) as f32;
             let phase_for = |id: usize| {
@@ -213,6 +634,7 @@ impl NuclearGenome {
                             j: usize,
                             kind: BondKind,
                             next_core: bool| {
+                let (a, b) = (pose_for(i, a), pose_for(j, b));
                 let (p, r, u) = endpoint(&self.atlas, a, i);
                 if p.distance_squared(eye) > 14.2 * 14.2 {
                     return;
@@ -252,12 +674,17 @@ impl NuclearGenome {
             };
             let mut emit = |pose: Placement, block: &AtomBlock, pair: Option<usize>| {
                 if visible(pose.origin + pose.rotation * block.center, block.radius) {
-                    if self.continuous
+                    if !isolated
+                        && self.continuous
                         && eye.distance_squared(pose.origin + pose.rotation * block.center)
                             < (14.2 + block.radius).powi(2)
                     {
                         for &(a, b, kind) in self.catalog.block(block, pair) {
-                            bond(pose, a, pose, b, kind, false);
+                            if pair.is_some()
+                                || (block.first..block.first + block.count).contains(&a)
+                            {
+                                bond(pose, a, pose, b, kind, false);
+                            }
                         }
                     }
                     output.extend(pose.origin.to_array());
@@ -293,9 +720,18 @@ impl NuclearGenome {
                     output.extend([block.first as f32, block.count as f32, row, 0.]);
                 }
             };
-            if visible(local.pose.origin, 13.) {
-                for block in &self.core_blocks {
-                    emit(local.pose, block, None);
+            if isolated {
+                for block in &assembly.blocks {
+                    emit(assembly.poses[assembly.groups[block.first]], block, None);
+                }
+            } else if visible(local.pose.origin, 13.) {
+                let blocks = if moving.is_some() {
+                    &self.flexible_blocks
+                } else {
+                    &self.core_blocks
+                };
+                for block in blocks {
+                    emit(pose_for(block.first, local.pose), block, None);
                 }
             }
             let frames = &local.linker;
@@ -312,11 +748,23 @@ impl NuclearGenome {
                     emit(frame, block, Some(pair));
                 }
                 if self.continuous {
-                    let next = self.local.get(&(copy, index + 1)).map(|c| c.pose);
+                    let key = (copy, index + 1);
+                    let next = self
+                        .displaced_cores
+                        .get(&key)
+                        .or_else(|| self.local.get(&key))
+                        .map(|c| c.pose);
                     self.catalog
                         .junctions(local.pose, frames, next, |a, i, b, j, next_core| {
                             bond(a, i, b, j, BondKind::SINGLE, next_core)
                         });
+                }
+            }
+            if isolated && self.continuous {
+                for block in &self.core_blocks {
+                    for &(a, b, kind) in self.catalog.block(block, None) {
+                        bond(local.pose, a, local.pose, b, kind, false);
+                    }
                 }
             }
         }
@@ -337,10 +785,33 @@ impl NuclearGenome {
                 samples.push(weight);
             }
         };
-        for local in self.local.values() {
-            for block in &self.core_blocks {
+        if self.assembling {
+            for block in &self.assembly.blocks {
+                let pose = self.assembly.poses[self.assembly.groups[block.first]];
                 sample(
-                    local.pose.origin + local.pose.rotation * block.center,
+                    pose.origin + pose.rotation * block.center,
+                    block.count as f32 / BLOCK_SIZE as f32,
+                );
+            }
+        }
+        for (key, local) in &self.local {
+            let local = self.displaced_cores.get(key).unwrap_or(local);
+            let moving = self.moving_tails.get(key);
+            let blocks = if moving.is_some() {
+                &self.flexible_blocks
+            } else {
+                &self.core_blocks
+            };
+            for block in blocks {
+                let pose = moving
+                    .and_then(|state| {
+                        self.assembly
+                            .segment(block.first)
+                            .map(|segment| state.segments[segment])
+                    })
+                    .unwrap_or(local.pose);
+                sample(
+                    pose.origin + pose.rotation * block.center,
                     block.count as f32 / BLOCK_SIZE as f32,
                 );
             }
@@ -404,6 +875,136 @@ fn chromosome_ends_do_not_connect_distinct_copies() {
 #[cfg(test)]
 mod surface_tests {
     use super::*;
+    #[test]
+    fn extrusion_is_local_reversible_and_keeps_both_terminal_contacts() {
+        let mut model =
+            NuclearGenome::new(742470, include_str!("../../../web/structures/1KX5.pdb")).unwrap();
+        let mut world = Explorer::new();
+        model.visit_loop(&mut world, 0);
+        assert!(model.update_loop(&world, 0.));
+        let index = model.sites[0].model.as_ref().unwrap().index;
+        let lengths = [index - 1, index].map(|i| model.local[&(0, i)].linker.len());
+        let start = model.loop_status()[2];
+        let initial_surface = model.cohesin_sites();
+        model.update_loop(&world, 0.);
+        assert_eq!(initial_surface, model.cohesin_sites());
+        let mut phases = [false; 4];
+        let mut peak = start;
+        let mut worst = 0_f32;
+        for _ in 0..400 {
+            model.update_loop(&world, 0.05);
+            let status = model.loop_status();
+            phases[status[0] as usize] = true;
+            peak = peak.max(status[2]);
+            assert_eq!(
+                [index - 1, index].map(|i| model.local[&(0, i)].linker.len()),
+                lengths
+            );
+            for i in [index - 1, index] {
+                let local = &model.local[&(0, i)];
+                let next = model.local[&(0, i + 1)].pose;
+                let mut anchors = 0;
+                model
+                    .catalog
+                    .junctions(local.pose, &local.linker, Some(next), |a, u, b, v, _| {
+                        if u < CORE_END || v < CORE_END {
+                            anchors += 1;
+                            worst = worst.max(
+                                endpoint(&model.atlas, a, u)
+                                    .0
+                                    .distance(endpoint(&model.atlas, b, v).0),
+                            );
+                        }
+                    });
+                assert_eq!(anchors, 4);
+            }
+            if phases[3] && status[0] == 0. {
+                break;
+            }
+        }
+        assert!(worst < 0.23, "Worst terminal contact {worst}");
+        assert!(phases.into_iter().all(|phase| phase));
+        // The motor returns to rest while the contacts keep fluctuating.
+        let relaxed = model.loop_status();
+        assert!(relaxed[1] < 0.003 && peak > start + 10.);
+        assert!(
+            (relaxed[2] - start).abs() < 1.,
+            "Relaxed span {}",
+            relaxed[2]
+        );
+        model.update_loop(&world, 4.);
+        let state = model.loop_status();
+        let surface = model.cohesin_sites();
+        assert_ne!(surface, initial_surface);
+        let eye = world.camera.position;
+        world.camera.position = Vec3::splat(40000.);
+        assert!(!model.update_loop(&world, 5.));
+        assert!(model.local.is_empty() && model.cohesin_sites().is_empty());
+        world.camera.position = eye;
+        model.update_loop(&world, 0.);
+        assert_eq!(state, model.loop_status());
+        assert_eq!(surface, model.cohesin_sites());
+        assert!(model.resident_count() < 400);
+    }
+
+    #[test]
+    fn transition_preserves_both_strands_and_local_density_order() {
+        let mut model =
+            NuclearGenome::new(742470, include_str!("../../../web/structures/1KX5.pdb")).unwrap();
+        let mut world = Explorer::new();
+        let mut worst = 0_f32;
+        for copy in 0..COPIES {
+            let mut counts = [0; 3];
+            for region in [0, 1, 2] {
+                let index = model.genome.landmark(copy, region);
+                let tile = model.genome.tile_at(copy, index);
+                assert_eq!(tile.fold.min(2), region);
+                model
+                    .genome
+                    .nearby(model.genome.center(copy, index), |_, _| counts[region] += 1);
+                if region != 2 {
+                    continue;
+                }
+                for next_index in [
+                    tile.first,
+                    tile.first + model.genome.folds[tile.fold].path.len(),
+                ] {
+                    let mut a = model.genome.pose(copy, next_index - 1);
+                    let b = model.genome.pose(copy, next_index);
+                    a.next = b.center + b.rotation * ENTRY;
+                    let frames = local_linker(&a, &b);
+                    let pose = |core: crate::chromatin_arm::Core| Placement {
+                        origin: core.center,
+                        rotation: core.rotation,
+                    };
+                    let mut joins = 0;
+                    model
+                        .catalog
+                        .junctions(pose(a), &frames, Some(pose(b)), |u, i, v, j, _| {
+                            if i < CORE_END || j < CORE_END {
+                                joins += 1;
+                                let span = endpoint(&model.atlas, u, i)
+                                    .0
+                                    .distance(endpoint(&model.atlas, v, j).0);
+                                worst = worst.max(span);
+                            }
+                        });
+                    assert_eq!(joins, 4);
+                }
+            }
+            assert!(
+                counts[0] < counts[2] && counts[2] < counts[1],
+                "{copy}: {counts:?}"
+            );
+        }
+        assert!(worst < 0.23, "Maximum junction length: {worst}");
+        for region in [0, 2, 1] {
+            model.visit_fold(&mut world, 0, region);
+            model.refresh(world.camera.position);
+            assert_eq!(model.nearby_fold(&world), region as i32);
+        }
+    }
+
     #[test]
     fn only_nearby_blocks_vibrate_and_reactivation_is_reproducible() {
         let mut genome =
@@ -511,4 +1112,63 @@ mod surface_tests {
         genome.placements(&camera, 1.6, 2.1);
         assert!(genome.bonds.is_empty());
     }
+}
+
+#[test]
+fn nearby_genome_tails_follow_the_field_without_moving_the_camera() {
+    let mut genome =
+        NuclearGenome::new(17, include_str!("../../../web/structures/1KX5.pdb")).unwrap();
+    let mut world = Explorer::new();
+    genome.visit_copy(&mut world, 0);
+    genome.update_loop(&world, 0.);
+    for frame in 1..=30 {
+        assert!(genome.advance_tails(&world, frame as f32 / 60., 1. / 60.));
+    }
+    assert!(genome.moving_tails.len() > 1);
+    for state in genome.moving_tails.values() {
+        assert_eq!(state.tails.len(), 8);
+        for tail in &state.tails {
+            assert!(
+                tail.hinges
+                    .iter()
+                    .any(|hinge| hinge.rotation.xyz().length() > 1e-5)
+            );
+        }
+    }
+    assert!(
+        genome
+            .moving_tails
+            .values()
+            .any(|state| state.recoil.offset.length() > 1e-5 && state.recoil.tilt.length() > 1e-5)
+    );
+    let mut junctions = 0;
+    for (&(copy, index), moved) in &genome.displaced_cores {
+        let key = (copy, index + 1);
+        let Some(next) = genome.displaced_cores.get(&key) else {
+            continue;
+        };
+        let rest = &genome.local[&(copy, index)];
+        assert_eq!(moved.linker.len(), rest.linker.len());
+        let count = moved.linker.len();
+        for (id, before, after) in [
+            (count - 2, rest.pose, moved.pose),
+            (count - 1, genome.local[&key].pose, next.pose),
+        ] {
+            let local = |pose: Placement, p: Placement| {
+                pose.rotation.conjugate() * (p.origin - pose.origin)
+            };
+            assert!(
+                local(before, rest.linker[id]).distance(local(after, moved.linker[id])) < 0.001
+            );
+            junctions += 1;
+        }
+    }
+    assert!(junctions > 0);
+    let rows = genome.placements(&world, 1.7, 1.2);
+    assert!(!rows.is_empty());
+    genome.advance_tails(&world, 0.5, 0.);
+    assert_eq!(rows, genome.placements(&world, 1.7, 1.2));
+    world.camera.position = Vec3::splat(40000.);
+    genome.update_loop(&world, 0.);
+    assert!(!genome.advance_tails(&world, 1., 0.05));
 }

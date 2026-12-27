@@ -5,9 +5,15 @@ uniform sampler2D water;
 uniform sampler2D nearby;
 uniform float time;
 uniform bool emptyView;
+uniform bool hasVolumeImage;
+uniform sampler2D volumeImage;
 out vec4 pixel;
 void main(){
     vec3 background=texture(water,uv).rgb;
+    if(hasVolumeImage){
+        vec4 layer=texture(volumeImage,uv);
+        background=layer.rgb+(1.-layer.a)*background;
+    }
     if(emptyView){pixel=vec4(background,1.);return;}
     vec4 local=texture(nearby,uv);
     float fog=1.-local.a;

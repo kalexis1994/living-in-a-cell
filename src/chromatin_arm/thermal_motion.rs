@@ -8,12 +8,12 @@ use super::{
 use crate::morphology::Variation;
 use glam::{Quat, Vec3};
 
-const INVERSE_INERTIA: f32 = 0.08;
+pub(super) const INVERSE_INERTIA: f32 = 0.08;
 const STEP: f32 = 1. / 120.;
 pub(super) const ACTIVATE: f32 = 48.;
 const SLEEP: f32 = 58.;
 const CONTACT: f32 = 20.;
-const DRAG: f32 = 9.;
+pub(super) const DRAG: f32 = 9.;
 use super::{FiberBatch, WorldSeed};
 
 struct State {
@@ -88,6 +88,15 @@ impl ThermalMotion {
     }
     pub fn active_count(&self) -> usize {
         self.active.len()
+    }
+    pub fn react(&mut self, core: usize, impulse: crate::elastic_strand::BodyImpulse, mass: f32) {
+        let state = &mut self.states[core];
+        impulse.apply(
+            &mut state.velocity,
+            &mut state.angular_velocity,
+            mass,
+            mass / INVERSE_INERTIA,
+        );
     }
     pub fn displacement(&self, index: usize) -> f32 {
         self.states[index].offset.length()
@@ -165,13 +174,25 @@ impl ThermalMotion {
             self.states[i].confinement = 1. + contacts as f32 * 1.8;
         }
     }
+    #[cfg(test)]
     pub fn advance(
         &mut self,
         cores: &[Core],
         eye: Vec3,
         seconds: f32,
         temperature: f32,
+        breathing: Option<&mut LoopBreathing>,
+    ) -> bool {
+        self.advance_coupled(cores, eye, seconds, temperature, breathing, |_, _, _| {})
+    }
+    pub fn advance_coupled(
+        &mut self,
+        cores: &[Core],
+        eye: Vec3,
+        seconds: f32,
+        temperature: f32,
         mut breathing: Option<&mut LoopBreathing>,
+        mut after_step: impl FnMut(&mut Self, usize, f32),
     ) -> bool {
         self.refresh(cores, eye);
         if let Some(region) = breathing.as_deref_mut() {
@@ -188,6 +209,10 @@ impl ThermalMotion {
             self.remainder -= STEP;
             self.thermal_scale = (temperature.clamp(0., 500.) / 310.).sqrt();
             self.integrate(cores, drag, noise, temperature, breathing.as_deref_mut());
+            for j in 0..self.active.len() {
+                let core = self.active[j];
+                after_step(self, core, STEP);
+            }
             changed = true;
         }
         changed

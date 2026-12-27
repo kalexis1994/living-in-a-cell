@@ -28,9 +28,12 @@ async function start(){
         window.location.assign(next);
     };
     const genome=reference?null:new NuclearGenome(seed,await (await fetch("structures/1KX5.pdb")).text());
-    const renderer=reference?null:await createWorldRenderer(canvas,camera,seed,genome);
+    const renderer=reference?null:await createWorldRenderer(canvas,camera,seed,genome,()=>dirty=true);
     const copyMenu=find("#chromosomeCopy");
+    const foldVisits=Array.from(document.querySelectorAll("[data-fold]"));
+    const foldLabels=foldVisits.map(button=>button.textContent);
     if(genome){
+        for(const button of foldVisits)button.onclick=()=>visit("genome",Number(button.dataset.fold));
         for(let copy=0;copy<genome.copy_count();copy++){
             const chromosome=copy>=44?"X":Math.floor(copy/2)+1;
             copyMenu.add(new Option(chromosome+" · "+(copy%2?"B":"A"),copy));
@@ -39,6 +42,19 @@ async function start(){
             find("#copySeed").textContent=translate("Seed ")+genome.copy_seed(Number(copyMenu.value));
         };
         copyMenu.onchange();
+        const controls=[find("#loopViscosity"),find("#assemblyViscosity")];
+        for(const control of controls)control.oninput=event=>{
+            const value=event.target.valueAsNumber;
+            genome.set_loop_viscosity(value);
+            for(const input of controls)input.value=value;
+            find("#assemblyValue").textContent=find("#viscosityValue").textContent=units.format(value)+"×";
+        };
+        find("#visitAssembly").onclick=()=>visit("genome",4);
+        find("#resetAssembly").onclick=()=>{
+            genome.reset_assembly();
+            dirty=true;
+        };
+        find("#visitLoop").onclick=()=>visit("genome",3);
         find("#visitCopy").onclick=()=>visit("genome");
     }
     const surface=find("#surface");
@@ -67,13 +83,42 @@ async function start(){
     find("#openPatch").onclick=()=>approachPatch(true);
     find("#measuredPatch").onclick=()=>setComparison(true,true);
     find("#proceduralPatch").onclick=()=>setComparison(true,false);
+    function showBilayerOverview(){
+        camera.visit_bilayer_overview(seed);
+        if(!measured)history.replaceState(null,"","#bilayer");
+        dirty=true;
+    }
+    find("#bilayerOverview").onclick=showBilayerOverview;
     find("#profile").onclick=()=>{
         camera.visit_membrane_profile(seed);
+        if(!measured)history.replaceState(null,"","#membrane");
         dirty=true;
     };
+    const envelopeRegions={outer:"Outer membrane",inner:"Inner membrane",gap:"Perinuclear space",pore:"Nuclear pore"};
+    const envelopeCaption="Two bilayers, 35 nm between midplanes. Illustrative lipids and pore geometry.";
+    async function approachEnvelope(view){
+        const complex=["overview","channel","pore","cytoplasmic","nucleoplasmic"].includes(view);
+        const version=++navigationVersion;
+        if(complex){
+            find("#caption").textContent=translate("Loading PDB 7R5J…");
+            await renderer.loadPore();
+            if(version!==navigationVersion)return;
+        }
+        camera.visit_envelope(seed,view);
+        find("#genomePanel").hidden=true;
+        for(const button of document.querySelectorAll("[data-envelope]")){
+            button.setAttribute("aria-pressed",String(button.dataset.envelope===view));
+        }
+        find("#place").textContent=translate(complex?"Nuclear pore complex":"Nuclear envelope");
+        find("#caption").textContent=translate(complex?"Human scaffold from PDB 7R5J. Integrative model with simulated lipids.":envelopeCaption);
+        dirty=true;
+    }
+    for(const button of document.querySelectorAll("[data-envelope]")){
+        button.onclick=()=>approachEnvelope(button.dataset.envelope).catch(reportError);
+    }
     surface.onclick=()=>{
         if(previousPlace==="cell")approachPatch(measured);
-        else camera.visit_surface(seed,true);
+        else approachEnvelope("outer");
         dirty=true;
     };
     const hint=find("#hint");
@@ -81,6 +126,12 @@ async function start(){
     const boosting=()=>held.has("ShiftLeft")||held.has("ShiftRight");
     let view,inspector,loading;
     let dirty=true;
+    const visibility=find("#visibilityRange");
+    find("#visibilityControl").hidden=reference;
+    visibility.oninput=()=>{
+        find("#visibilityValue").textContent=visibility.value+" nm";
+        dirty=true;
+    };
     const atomSurface=find("#atomSurface");
     const blendSlider=find("#bondBlend");
     const blendValue=find("#blendValue");
@@ -137,7 +188,7 @@ async function start(){
         if(!document.pointerLockElement) hint.textContent=instructions;
         dirty=true;
     }
-    async function visit(id){
+    async function visit(id,fold){
         const version=++navigationVersion;
         if(reference && id!=="molecule"){window.location.href=withWorldSeed("./");return;}
         if(comparing)setComparison(false);
@@ -146,6 +197,8 @@ async function start(){
             previousPlace="cell";
         }
         find("#membranePanel").hidden=id!=="cell";
+        find("#envelopePanel").hidden=id!=="nucleus";
+        for(const button of document.querySelectorAll("[data-envelope]"))button.removeAttribute("aria-pressed");
         if(id==="molecule"){
             if(!inspector) await loadInspector();
             if(version!==navigationVersion) return;
@@ -156,12 +209,15 @@ async function start(){
             previousPlace=id;
             showInspection(false);
             
-            surface.hidden=!["cell","nucleus"].includes(id);
+            surface.hidden=id!=="cell";
             find("#genomePanel").hidden=id!=="genome" && id!=="nucleus";
             if(id==="endosomes"){
                 camera.automatic_speed();
             }else if(id==="genome"){
-                genome.visit_copy(camera,Number(copyMenu.value));
+                if(fold===undefined)genome.visit_copy(camera,Number(copyMenu.value));
+                else if(fold===4)genome.visit_assembly(camera);
+                else if(fold===3)genome.visit_loop(camera,Number(copyMenu.value));
+                else genome.visit_fold(camera,Number(copyMenu.value),fold);
             }else if(id==="mitochondrion" || id==="nucleolus"){
                 renderer.scenery.visit_organelle(camera,id);
             }else{
@@ -196,7 +252,16 @@ async function start(){
     };
     window.onresize=()=>dirty=true;
     const initial=location.hash.slice(1);
-    await visit(reference?"molecule":(initial==="perinuclear"?"endosomes":["nucleus","genome","endosomes"].includes(initial)?initial:"cell"));
+    const initialFold=["open","compact","transition","loop","assembly"].indexOf(new URLSearchParams(location.search).get("fold"));
+    const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","endosomes"].includes(initial)?initial:"cell");
+    await visit(destination,initialFold>=0?initialFold:undefined);
+    if(!reference && initial==="envelope")await approachEnvelope("outer");
+    if(!reference && initial==="bilayer"){
+        approachPatch(false);
+        showBilayerOverview();
+    }
+    if(!reference && initial==="nuclear-bilayer")await approachEnvelope("bilayer");
+    if(!reference && initial==="pore")await approachEnvelope("overview");
     if(!reference && ["hela","membrane"].includes(initial))approachPatch(initial==="hela");
 
     async function fly(){
@@ -208,13 +273,17 @@ async function start(){
     find("#flight").onclick = fly;
     document.onpointerlockchange = ()=>{
         if(document.pointerLockElement===canvas)find("#worldInfo").hidden=true;
-        else if(comparing || exploringEndosomes())find("#worldInfo").hidden=false;
+        else if(comparing || exploringEndosomes() || previousPlace==="genome" || previousPlace==="nucleus")find("#worldInfo").hidden=false;
         document.body.classList.toggle("flying",document.pointerLockElement===canvas);
         hint.textContent = document.pointerLockElement ?
             translate("WASD Fly · Q/E Height · Wheel Speed · Shift ×3 · V Auto · Esc Exit") : instructions;
         held.clear();dirty=true;
     };
     window.onkeydown = event=>{
+        if(event.code==="Escape" && document.pointerLockElement===canvas){
+            document.exitPointerLock();
+            return;
+        }
         if(event.target===copyMenu)return;
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         held.add(event.code);
@@ -285,20 +354,44 @@ async function start(){
         if(dirty || (!paused && (translating || renderer?.motionActive))){
             view=camera.world_view();
 
-            if(!reference)renderer.draw(view,focal(),time,inspector);
+            if(!reference)renderer.draw(view,focal(),time,inspector,paused?0:seconds);
+            find("#assemblyPanel").hidden=!renderer?.assembling;
+            if(renderer?.assembling){
+                const [bound,wrapped]=genome.assembly_status();
+                const stage=bound===0?"H3–H4 capture":wrapped===147?"Nucleosome assembled":
+                    bound===6?"Hexasome":bound<8?"H2A–H2B recruitment":"DNA wrapping";
+                find("#assemblyStage").textContent=translate(stage);
+                find("#boundHistones").textContent=bound+" / 8";
+                find("#wrappedPairs").textContent=wrapped+" / 147";
+                find("#assemblyProgress").value=wrapped;
+            }
+            find("#loopPanel").hidden=!renderer?.looping;
+            if(renderer?.looping){
+                const [phase,progress,span,load]=genome.loop_status();
+                find("#loopPhase").textContent=translate(["Loading cohesin","Extruding","Holding","Relaxing"][phase]);
+                find("#loopLoad").textContent=Math.round(load*100)+"%";
+                find("#loopProgress").value=progress;
+                find("#loopSpan").textContent=lengthLabel(span);
+            }
             atomSurface.hidden=reference || inspecting || !(renderer.atomsVisible || comparing || exploringEndosomes());
             const elevation=measured?renderer.patchElevation():undefined;
             const region=exploringEndosomes()?endosomes.label():measured?(elevation===undefined?translate("Outside patch · R to return"):
                 "HeLa · "+(elevation>=0?"Exterior":translate("Cytoplasm"))+" · "+units.format(elevation)+" nm"):
                 reference?translate("Experimental reference"):!camera.inside_boundary(seed,false)?"Exterior":
+                renderer.envelopeRegion?translate(envelopeRegions[renderer.envelopeRegion]):
                 !camera.inside_boundary(seed,true)?translate("Cytoplasm"):translate("Nucleus");
-            find("#region").textContent=(comparing && !measured?translate("Procedural")+" · ":"")+region;
+            const fold=!reference && previousPlace==="genome"?genome.nearby_fold(camera):-1;
+            find("#region").textContent=(comparing && !measured?translate("Procedural")+" · ":"")+region+
+                (fold>=0?" · "+foldLabels[fold]:"");
             if(!reference){
 
                 if(measured){
                     find("#place").textContent=translate("HeLa patch");
                     find("#caption").textContent=translate(elevation===undefined?"Outside the patch. Press R to return.":
                         "128 × 167.68 nm. Surface reconstructed from annotations. Lipids and proteins are simulated.");
+                }else if(previousPlace==="cell" && renderer.nearEnvelope){
+                    find("#place").textContent=translate("Nuclear envelope");
+                    find("#caption").textContent=translate(envelopeCaption);
                 }else if(previousPlace==="cell"){
                     find("#place").textContent=translate(renderer.membraneActive?"Plasma membrane":"Human cell");
                     find("#caption").textContent=translate(renderer.membraneActive?

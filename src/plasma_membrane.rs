@@ -1,10 +1,16 @@
 //! Local, deterministic mixed bilayer. Lengths are in nm.
+use crate::nuclear_envelope::{NuclearLayer, RIM_MARGIN, SEPARATION};
 use crate::vesicle_surface::{MAX_OFFSET, VesicleSurface};
+mod bilayer_density;
 mod bond_surfaces;
 mod connectivity;
 use bond_surfaces::{BondSurfaces, Template};
 mod leaflet_motion;
+mod lipid_instances;
+mod lipid_mechanics;
 mod measured_patch;
+mod nuclear_patch;
+mod tail_contacts;
 use measured_patch::MeasuredPatch;
 mod protein_field;
 mod templates;
@@ -16,6 +22,7 @@ use crate::{
 };
 use glam::Vec3;
 use leaflet_motion::LeafletMotion;
+pub(crate) use leaflet_motion::leaflet_flow;
 use protein_field::ProteinField;
 use std::f32::consts::{PI, TAU};
 use wasm_bindgen::prelude::*;
@@ -27,11 +34,13 @@ const SHADOW_HORIZON: f32 = 32.;
 const LIPID_BOUND: f32 = 3.;
 const REBUILD_DISTANCE: f32 = 6.;
 const SOLVER_MARGIN: f32 = 6.;
+// The optical pass can use the packing margin without growing the solver.
+const CORE_HORIZON: f32 = SHADOW_HORIZON + SOLVER_MARGIN;
 const PATCH_RADIUS: f32 = SHADOW_HORIZON + LIPID_BOUND + REBUILD_DISTANCE + SOLVER_MARGIN;
 const ATOM_HORIZON: f32 = 26.;
 const DRAW_RADIUS: f32 = ATOM_HORIZON + LIPID_BOUND;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 struct LipidId {
     row: i32,
     column: i32,
@@ -48,6 +57,7 @@ struct Lipid {
     tangent: Vec3,
     phase: f32,
     clearance: f32,
+    bend: [[f32; 5]; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +83,7 @@ impl Lipid {
         Self {
             protein: None,
             clearance: 0.4,
+            bend: Default::default(),
             id,
             center,
             normal,
@@ -108,7 +119,6 @@ impl Lipid {
         let (center, up) = self.frame(time);
         let right = self.tangent;
         let forward = up.cross(right);
-        let phase = self.phase;
         let point = |x: f32, y: f32, z: f32| center + right * x + forward * y + up * z;
         // Synthetic phosphocholine and glycerol coordinates, without hydrogens.
         for (index, (element, x, y, z)) in [
@@ -137,14 +147,10 @@ impl Lipid {
                 point(x, 0., if index == 1 { 1.81 } else { 1.74 }),
             );
         }
-        let twist = 0.46 * (phase + time * 2.3).sin() + 0.17 * (phase * 1.4 - time * 3.7).sin();
-        let twist_step = glam::Vec2::from_angle(twist / 15.);
-        let bend_step = glam::Vec2::from_angle(-2.6 / 15.);
-        let ripple_step = glam::Vec2::from_angle(-5. / 15.);
         for chain in 0..2 {
             let side = if chain == 0 { -1. } else { 1. };
             let segment = Tail(chain);
-            let mut carbon = point(side * TAIL_ROOT_OFFSET, 0., 1.49);
+            let carbon = point(side * TAIL_ROOT_OFFSET, 0., 1.49);
             emit(
                 segment,
                 0,
@@ -153,43 +159,55 @@ impl Lipid {
             );
             emit(segment, 1, Oxygen, carbon + forward * 0.123);
             emit(segment, 2, Carbon, carbon);
-            // Each tail stays on its own side. Reserve a carbon radius at the
-            // boundary with the nearest neighbor and bend into the free space.
-            let reach = (self.clearance - 0.176).clamp(0.184, 0.32);
-            let half_width = 0.172;
-            let free = (reach * reach - half_width * half_width).sqrt();
-            let swing = (free - 0.0653).max(0.);
-            let wave = phase + side * 1.81 + time * (2.1 + 0.4 * side);
-            let mut height = 1.49;
-            let mut previous = glam::vec2(side * TAIL_ROOT_OFFSET, 0.);
-            let mut orientation = glam::Vec2::X;
-            let mut flex = glam::Vec2::from_angle(wave);
-            let mut ripple = glam::Vec2::from_angle(phase + 4.2 * time);
-            for index in 1..16 {
-                let t = index as f32 / 15.;
-                orientation = orientation.rotate(twist_step);
-                flex = flex.rotate(bend_step);
-                ripple = ripple.rotate(ripple_step);
-                let bend = swing * t * (0.72 * flex.y + 0.28 * ripple.y);
-                let zigzag = if index % 2 == 0 { 0.0653 } else { -0.0653 };
-                // Rotate both tails together, then recover the axial component
-                // of each fixed-length bond from its transverse displacement.
-                let target = orientation.rotate(glam::vec2(side * half_width, bend + zigzag));
-                let step = (target - previous).clamp_length_max(0.146);
-                height -= (0.153_f32.powi(2) - step.length_squared()).sqrt();
-                previous += step;
-                carbon = point(previous.x, previous.y, height);
-                emit(segment, index + 2, Carbon, carbon);
+            for (index, local) in self.tail_carbons(chain as usize).enumerate() {
+                emit(
+                    segment,
+                    index as u8 + 3,
+                    Carbon,
+                    point(local.x, local.y, local.z),
+                );
             }
         }
+    }
+
+    // Contact sampling and rendering share the same constrained bond geometry.
+    fn tail_carbons(&self, chain: usize) -> impl Iterator<Item = Vec3> + '_ {
+        let side = if chain == 0 { -1. } else { 1. };
+        // Each tail stays on its own side. Reserve a carbon radius at the
+        // boundary with the nearest neighbor and bend into the free space.
+        let reach = (self.clearance - 0.176).clamp(0.184, 0.32);
+        let half_width = 0.172;
+        let free = (reach * reach - half_width * half_width).sqrt();
+        let swing = (free - 0.0653).max(0.);
+        let mut height = 1.49;
+        let mut previous = glam::vec2(side * TAIL_ROOT_OFFSET, 0.);
+        let mut bend = 0.;
+        (1..16).map(move |index| {
+            // Interpolate one elastic span per three bonds within the steric envelope.
+            let span = (index - 1) / 3;
+            let target_bend = self.bend[chain][span].clamp(-swing, swing);
+            let remaining = 3 - (index - 1) % 3;
+            bend += ((target_bend - bend) / remaining as f32).clamp(-0.014, 0.014);
+            let zigzag = if index % 2 == 0 { 0.0653 } else { -0.0653 };
+            let target = glam::vec2(side * half_width, bend + zigzag);
+            let step = (target - previous).clamp_length_max(0.146);
+            height -= (0.153_f32.powi(2) - step.length_squared()).sqrt();
+            previous += step;
+            Vec3::new(previous.x, previous.y, height)
+        })
     }
 }
 
 #[wasm_bindgen]
 pub struct PlasmaMembrane {
     bonds: BondSurfaces,
+    instances: lipid_instances::LipidInstances,
     measured: Option<MeasuredPatch>,
     vesicle: bool,
+    nuclear: Option<NuclearLayer>,
+    cache: nuclear_patch::NuclearPatch,
+    distant: Vec<Lipid>,
+    barriers: crate::nuclear_pore::PoreBarriers,
     proteins: ProteinField,
     sterol: Vec<templates::Site>,
     motion: LeafletMotion,
@@ -207,10 +225,15 @@ impl PlasmaMembrane {
         let protein = templates::glycophorin();
         let sterol = templates::cholesterol();
         Self {
+            instances: Default::default(),
             bonds: BondSurfaces::new(&protein, &sterol),
             motion: LeafletMotion::default(),
             measured: None,
             vesicle: false,
+            nuclear: None,
+            cache: Default::default(),
+            distant: Vec::new(),
+            barriers: Default::default(),
             proteins: ProteinField::new(protein),
             sterol,
             density: Vec::new(),
@@ -220,9 +243,84 @@ impl PlasmaMembrane {
             lipids: Vec::new(),
         }
     }
+    pub fn nuclear_layer(seed: u32, inner: bool) -> Self {
+        let mut patch = Self::new(seed ^ if inner { 0x9e3779b9 } else { 0x51ed270b });
+        patch.boundary = Boundary::new(seed, true)
+            .inset(if inner { SEPARATION } else { 0. })
+            .with_material_frames();
+        patch.nuclear = Some(NuclearLayer::new(seed, inner));
+        patch
+    }
+
+    pub fn attach_scaffold(&mut self, scaffold: &crate::nuclear_pore::NuclearPore) {
+        self.barriers.attach(scaffold);
+        self.cache = Default::default();
+        self.anchor = None;
+    }
+
+    pub fn near_pore_volume(&self, world: &Explorer) -> bool {
+        self.nuclear.as_ref().is_some_and(|layer| {
+            self.boundary.in_range(world.camera.position, 450.)
+                && !layer.nearby(world.camera.position, 350.).is_empty()
+        })
+    }
+
+    pub fn nearby_pore(&self, world: &Explorer) -> Vec<f32> {
+        let eye = world.camera.position;
+        let Some(layer) = &self.nuclear else {
+            return Vec::new();
+        };
+        if !self.boundary.in_range(eye, 200.) {
+            return Vec::new();
+        }
+        layer
+            .nearby(eye, 150.)
+            .into_iter()
+            .min_by(|a, b| a.distance_squared(eye).total_cmp(&b.distance_squared(eye)))
+            .map(|center| center.to_array().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn layer_mesh(&self) -> Vec<f32> {
+        self.boundary.mesh()
+    }
+
+    pub fn nuclear_region(&self, world: &Explorer) -> Option<String> {
+        let layer = self.nuclear.as_ref()?;
+        let eye = world.camera.position;
+        if !self.boundary.in_range(eye, 80.) {
+            return None;
+        }
+        let axis = eye.normalize_or_zero();
+        let outer = self
+            .boundary
+            .mesh_point(axis.y.acos(), axis.z.atan2(axis.x));
+        let depth = outer.length() - eye.length();
+        if !(-10. ..=SEPARATION + 10.).contains(&depth) {
+            return None;
+        }
+        if layer
+            .nearby(eye, 0.)
+            .iter()
+            .any(|p| outer.distance(*p) < 48.)
+        {
+            return Some("pore".into());
+        }
+        if depth.abs() < 2.6 {
+            Some("outer".into())
+        } else if (depth - SEPARATION).abs() < 2.6 {
+            Some("inner".into())
+        } else if (0. ..SEPARATION).contains(&depth) {
+            Some("gap".into())
+        } else {
+            None
+        }
+    }
+
     pub fn load_hela_patch(&mut self) -> Vec<f32> {
         let origin = self.boundary.origin + Vec3::Z * self.boundary.extent(Vec3::Z);
         self.anchor = None;
+        self.motion = LeafletMotion::default();
         self.measured
             .get_or_insert_with(|| MeasuredPatch::new(origin))
             .mesh()
@@ -233,7 +331,7 @@ impl PlasmaMembrane {
     }
 
     pub fn density_horizon(&self) -> f32 {
-        SHADOW_HORIZON
+        CORE_HORIZON
     }
     pub fn atom_horizon(&self) -> f32 {
         ATOM_HORIZON
@@ -280,8 +378,10 @@ impl PlasmaMembrane {
         };
         let mut rows = Vec::new();
         self.bonds.instances.clear();
+        self.instances.clear();
         self.density.clear();
-        self.motion.prepare();
+        self.motion.prepare(time);
+        self.distant.clear();
         if self.lipids.is_empty() {
             return rows;
         }
@@ -308,10 +408,18 @@ impl PlasmaMembrane {
                 < (SHADOW_HORIZON + LIPID_BOUND + SOLVER_MARGIN).powi(2)
                 && visible(lipid.center, LIPID_BOUND + SOLVER_MARGIN)
             {
-                self.motion.push(&lipid, time, anchor, axes);
+                if self.nuclear.is_some() && lipid.center.distance_squared(eye) > 24_f32.powi(2) {
+                    if visible(lipid.center, LIPID_BOUND) {
+                        self.distant.push(lipid);
+                    }
+                } else {
+                    self.motion.push(&lipid, time, anchor, axes);
+                }
             }
         }
-        self.motion.separate(&self.proteins, anchor, axes, surface);
+        self.motion
+            .separate(&self.proteins, anchor, axes, surface, &self.barriers);
+        self.motion.advance_chains(time, &self.barriers);
         let gpu = self.bonds.gpu_motion;
         let mut submit = |position: Vec3,
                           element: Element,
@@ -384,7 +492,7 @@ impl PlasmaMembrane {
                 self.bonds.emit(Template::Protein, eye, &visible);
             }
         }
-        for lipid in &self.motion.lipids {
+        for (index, lipid) in self.motion.lipids.iter().chain(&self.distant).enumerate() {
             if self
                 .measured
                 .as_ref()
@@ -393,6 +501,16 @@ impl PlasmaMembrane {
                 continue;
             }
             let distance_squared = lipid.center.distance_squared(eye);
+            // One diffuse chain bundle per leaflet. The signed radius identifies
+            // the hydrocarbon core separately from the carbonyl anchors.
+            if distance_squared < (CORE_HORIZON + 1.).powi(2) {
+                let (center, up) = lipid.frame(time);
+                let core = center + up * 0.69;
+                if core.distance_squared(eye) < CORE_HORIZON.powi(2) && visible(core, 1.8) {
+                    self.density.extend(core.to_array());
+                    self.density.push(-0.78);
+                }
+            }
             if distance_squared > (SHADOW_HORIZON + LIPID_BOUND).powi(2)
                 || !visible(lipid.center, LIPID_BOUND)
             {
@@ -454,6 +572,20 @@ impl PlasmaMembrane {
             if distance_squared > DRAW_RADIUS.powi(2) {
                 continue;
             }
+            if gpu && self.instances.enabled {
+                // Bound the entire head and both chains, including thermal travel.
+                // Culling only affects the upload, after contact and density sampling.
+                let (center, up) = lipid.frame(time);
+                let middle = center + up * 1.3 + drift;
+                const EXTENT: f32 = 1.65;
+                let distance = middle.distance_squared(eye);
+                if distance < (ATOM_HORIZON + EXTENT).powi(2) && visible(middle, EXTENT) {
+                    let contact = self.motion.mechanics.contacts.get(index);
+                    let bonded = blend && distance < (14. + EXTENT).powi(2);
+                    self.instances.push(lipid, time, drift, contact, bonded);
+                }
+                continue;
+            }
             let mut glycerol_weights = [0.; 2];
             lipid.atoms(time, |segment, index, element, position| {
                 let tail = matches!(segment, Segment::Tail(_));
@@ -489,6 +621,7 @@ impl PlasmaMembrane {
         self.vesicle = true;
         if self.boundary.origin != center || self.seed != seed || self.boundary.radius() != radius {
             self.anchor = None;
+            self.motion = LeafletMotion::default();
             self.boundary = Boundary::sphere(center, radius);
             self.seed = seed;
         }
@@ -508,7 +641,19 @@ impl PlasmaMembrane {
             self.proteins.reserve(&mut self.lipids);
             return;
         }
-        let padding = if self.vesicle { MAX_OFFSET } else { 0. };
+        let pores = self
+            .nuclear
+            .as_ref()
+            .map(|layer| layer.nearby(eye, PATCH_RADIUS + RIM_MARGIN))
+            .unwrap_or_default();
+        self.barriers.localize(&pores);
+        let padding = if self.vesicle {
+            MAX_OFFSET
+        } else if !pores.is_empty() {
+            RIM_MARGIN
+        } else {
+            0.
+        };
         let patch_radius = PATCH_RADIUS + padding;
         if !self.boundary.in_range(eye, 50. + padding) {
             return;
@@ -518,6 +663,20 @@ impl PlasmaMembrane {
         let latitude = local.x.hypot(local.z).atan2(local.y);
         let longitude = local.z.atan2(local.x);
         if self.boundary.mesh_point(latitude, longitude).distance(eye) > 50. + padding {
+            return;
+        }
+        if let Some(layer) = &self.nuclear {
+            self.cache.refresh(
+                nuclear_patch::MaterialSurface {
+                    seed: self.seed,
+                    boundary: &self.boundary,
+                    layer,
+                    barriers: &self.barriers,
+                    pores: &pores,
+                },
+                eye,
+                &mut self.lipids,
+            );
             return;
         }
         // Query only a small angular cap. Wrap columns at the longitude seam.
@@ -555,7 +714,7 @@ impl PlasmaMembrane {
                         (self.boundary.origin + n * radius, n)
                     } else {
                         let center = self.boundary.mesh_point(theta, phi);
-                        if center.distance_squared(eye) > PATCH_RADIUS.powi(2) {
+                        if center.distance_squared(eye) > patch_radius.powi(2) {
                             continue;
                         }
                         let radial = (center - self.boundary.origin).normalize();
@@ -673,6 +832,50 @@ mod tests {
     }
 
     #[test]
+    fn lipid_instances_reuse_contact_sites_without_changing_mechanics() {
+        let (mut patch, mut camera) = TestSurface::Cell.prepare(17);
+        camera.visit_membrane_profile(17);
+        patch.set_gpu_motion(true);
+        patch.set_continuous_surface(true);
+        let template = patch.lipid_template();
+        assert_eq!(template.len(), 400);
+        assert_eq!(patch.lipid_edges().len(), 49 * 3);
+        patch.set_lipid_instancing(true);
+        for time in [0., 0.02, 0.02] {
+            patch.particles(&camera, time, 1.6, 2.1);
+            for bonded in [true, false] {
+                let rows = patch.lipid_instances(bonded);
+                assert!(!rows.is_empty());
+                assert_eq!(rows.len() % 136, 0);
+                for row in rows.chunks_exact(136).take(20) {
+                    let center = Vec3::from_slice(row);
+                    let up = Vec3::from_slice(&row[4..]);
+                    let right = Vec3::from_slice(&row[8..]);
+                    let lipid = patch
+                        .motion
+                        .lipids
+                        .iter()
+                        .chain(&patch.distant)
+                        .find(|site| site.phase == row[3] && site.frame(time).0 == center)
+                        .unwrap();
+                    lipid.atoms(time, |segment, index, element, position| {
+                        let id = connectivity::dppc_site(segment, index);
+                        let site = &template[id * 8..];
+                        assert_eq!(site[3], element.radius_nm());
+                        let offset = site[7] as usize * 4;
+                        let point = if offset == 0 {
+                            center + right * site[0] + up.cross(right) * site[1] + up * site[2]
+                        } else {
+                            Vec3::from_slice(&row[offset..])
+                        };
+                        assert!(point.distance(position) < 0.002);
+                    });
+                }
+            }
+        }
+    }
+
+    #[test]
     fn surface_switch_preserves_atom_positions_and_density() {
         let (mut patch, camera) = TestSurface::Endosome.prepare(17);
         let original = patch.particles(&camera, 3., 1.6, 2.1);
@@ -729,11 +932,14 @@ mod tests {
             if side < 0. {
                 camera.rotate(PI / 0.002, 0.);
             }
-            for distance in [60., 30., 22., 7.] {
+            for distance in [60., 36., 30., 22., 7.] {
                 camera.camera.position = surface + Vec3::Z * (side * distance);
                 let atoms = patch.particles(&camera, 1., 1.6, 2.1);
                 assert_eq!(atoms.is_empty(), distance > DRAW_RADIUS);
-                assert_eq!(patch.density.is_empty(), distance > 32.);
+                assert_eq!(patch.density.is_empty(), distance > CORE_HORIZON);
+                if distance == 36. {
+                    assert!(patch.density.chunks_exact(4).all(|site| site[3] == -0.78));
+                }
             }
         }
         let lipid = patch.lipids.iter().find(|l| !l.cholesterol).unwrap();
@@ -882,7 +1088,9 @@ mod contact_tests {
             let focus = camera.camera.pivot;
             let mut minimum = f32::MAX;
             let mut closest_pair = f32::MAX;
-            for time in [0., 0.25, 0.5, 1., 1.5, 3., 8., 12.] {
+            for time in [
+                0., 0.016, 0.033, 0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 1., 1.5, 3., 8., 12.,
+            ] {
                 patch.particles(&camera, time, 1.6, 2.1);
                 let chains = collect_tails(&patch, focus, time);
                 assert!(chains.len() > 100);
@@ -955,3 +1163,80 @@ mod contact_tests {
 
 #[cfg(test)]
 mod mixture_tests;
+
+#[cfg(test)]
+mod envelope_tests {
+    use super::*;
+
+    #[test]
+    fn nuclear_layers_stream_independently_across_the_perinuclear_space() {
+        let mut camera = Explorer::new();
+        let mut outer = PlasmaMembrane::nuclear_layer(17, false);
+        let mut inner = PlasmaMembrane::nuclear_layer(17, true);
+        let mut pivots = Vec::new();
+        for view in ["outer", "inner", "gap"] {
+            camera.visit_envelope(17, view);
+            pivots.push(camera.camera.pivot);
+            let first = outer.particles(&camera, 1., 1.6, 1.35);
+            let second = inner.particles(&camera, 1., 1.6, 1.35);
+            assert_eq!(first.is_empty(), view != "outer");
+            assert_eq!(second.is_empty(), view == "outer");
+            for layer in [&outer, &inner] {
+                assert!(layer.proteins.copies.is_empty());
+                if view == "gap" && layer.nuclear.as_ref().unwrap().inner {
+                    for side in [true, false] {
+                        assert!(
+                            layer
+                                .motion
+                                .lipids
+                                .iter()
+                                .any(|l| l.id.outer == side && !l.cholesterol)
+                        );
+                    }
+                }
+            }
+        }
+        assert!((pivots[0].distance(pivots[1]) - SEPARATION).abs() < 0.001);
+        camera.camera.position = (pivots[0] + pivots[1]) * 0.5;
+        camera.camera.pivot = camera.camera.position + Vec3::X;
+        camera.camera.face_origin();
+        for layer in [&mut outer, &mut inner] {
+            assert!(!layer.particles(&camera, 1.016, 2., 1.).is_empty());
+            assert!(!layer.density.is_empty());
+        }
+        assert_eq!(outer.nuclear_region(&camera).as_deref(), Some("gap"));
+        camera.destination("cell");
+        for layer in [&mut outer, &mut inner] {
+            assert!(layer.particles(&camera, 2., 1.6, 1.35).is_empty());
+            assert!(layer.lipids.is_empty());
+        }
+    }
+
+    #[test]
+    fn both_pore_rims_approach_the_neck_and_leave_the_axis_clear() {
+        for seed in [17, 42, 742470] {
+            let mut camera = Explorer::new();
+            camera.visit_envelope(seed, "pore");
+            for inner in [true, false] {
+                let mut layer = PlasmaMembrane::nuclear_layer(seed, inner);
+                let center = Vec3::from_slice(&layer.nearby_pore(&camera));
+                let axis = center.normalize();
+                let atoms = layer.particles(&camera, 1., 1.6, 1.35);
+                assert!(!atoms.is_empty());
+                assert!(atoms.chunks_exact(7).all(|row| {
+                    (Vec3::from_slice(row) - center)
+                        .reject_from_normalized(axis)
+                        .length()
+                        > 35.
+                }));
+                assert!(
+                    layer
+                        .lipids
+                        .iter()
+                        .any(|site| site.center.distance(camera.camera.pivot) < 3.
+                            && site.normal.dot(axis).abs() < 0.3)
+                );
+            }
+        }
+    }
+}

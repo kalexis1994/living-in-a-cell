@@ -62,6 +62,8 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
     const mistLens=location(mist,"focal"),fiberLens=location(fiber,"focal");
     const densitySlot=location(mist,"density"),isolatedSlot=location(mist,"isolated");
     const waterSlot=location(composite,"water"),nearSlot=location(composite,"nearby");
+    let volumeImage=null;
+    const imageSlot=location(composite,"volumeImage"),volumeSlot=location(composite,"hasVolumeImage");
     const emptySlot=location(composite,"emptyView");
     const drift=location(mist,"time"),flow=location(composite,"time");
     const silhouetteSlot=location(mist,"silhouette");
@@ -69,7 +71,8 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
 
     const lipidSlot=location(fiber,"lipidDensity");
     // Project molecular sites into the same optical thickness buffer.
-    function updateFiber(view,samples,focal=1.35,drawSilhouettes,membrane){
+    function updateFiber(view,samples,focal=1.35,drawSilhouettes,membranes=[],projection=null){
+        volumeImage=projection;
         gl.bindFramebuffer(gl.FRAMEBUFFER,silhouette.target);
         gl.viewport(0,0,w,h);
         gl.clearColor(0,0,0,0);
@@ -93,7 +96,8 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
             gl.enable(gl.DEPTH_TEST);
         }
         accumulate(samples,source.density_horizon(),source.fog_horizon(),false);
-        if(membrane)accumulate(membrane.density_samples(),membrane.density_horizon(),membrane.atom_horizon(),true);
+
+        for(const membrane of membranes)accumulate(membrane.density_samples(),membrane.density_horizon(),membrane.atom_horizon(),true);
         if(drawSilhouettes){
             // Blue accumulates particle coverage, alpha accumulates membranes.
             // Each channel stores 1 - product(1 - opacity) independently.
@@ -131,6 +135,10 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
         gl.uniform1i(waterSlot,waterUnit);
         gl.uniform1i(nearSlot,geometryUnit);
         gl.uniform1i(emptySlot,empty);
+        gl.uniform1i(volumeSlot,!!volumeImage);
+        gl.uniform1i(imageSlot,12);
+        gl.activeTexture(gl.TEXTURE12);
+        gl.bindTexture(gl.TEXTURE_2D,volumeImage??background.texture);
         gl.uniform1f(flow,time);
         gl.activeTexture(gl.TEXTURE0+geometryUnit);
         gl.bindTexture(gl.TEXTURE_2D,nearby.texture);

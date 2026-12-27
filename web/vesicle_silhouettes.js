@@ -32,15 +32,40 @@ export async function vesicleSilhouettes(gl){
         gl.vertexAttribPointer(i+1,4,gl.FLOAT,false,stride*4,i*16);
         gl.vertexAttribDivisor(i+1,1);
     }
-    return (field,world,view,aspect,focal,time)=>{
+    let total=0,nearby=0;
+    function prepare(field,world,time,aspect,focal,reach){
         const data=field.vesicle_shadows(world,time,aspect,focal);
-        if(!data.length)return;
-        program.activate(view,aspect);
-        gl.uniform1f(lens,focal);
-        gl.uniform1i(registered,field.registered());
-        gl.bindVertexArray(layout);
+        total=data.length/stride;
+        nearby=0;
+        // Keep a prefix for the molecular pass. Elevation is measured on
+        // one radial line, so allow twice the 10 nm deformation bound.
+        for(let i=0;i<total;i++){
+            const start=i*stride;
+            if(Math.abs(data[start+stride-1])>reach+20)continue;
+            if(nearby!==i){
+                for(let j=0;j<stride;j++){
+                    const a=nearby*stride+j,b=start+j;
+                    const previous=data[a];
+                    data[a]=data[b];
+                    data[b]=previous;
+                }
+            }
+            nearby++;
+        }
         gl.bindBuffer(gl.ARRAY_BUFFER,instances);
         gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW);
-        gl.drawElementsInstanced(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0,data.length/stride);
-    };
+    }
+    function draw(field,view,aspect,focal,density){
+        const count=density?nearby:total;
+        if(!count)return;
+        if(density)density(view,aspect,focal);
+        else{
+            program.activate(view,aspect);
+            gl.uniform1f(lens,focal);
+            gl.uniform1i(registered,field.registered());
+        }
+        gl.bindVertexArray(layout);
+        gl.drawElementsInstanced(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0,count);
+    }
+    return {prepare,draw};
 }

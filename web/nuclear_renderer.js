@@ -69,9 +69,9 @@ export async function nuclearRenderer(gl,genome,lamp,motion){
     return {
         get refreshed(){return refreshed;},
         get vibrating(){return vibrating;},
-        molecules(camera,view,aspect,focal,continuous,time){
-            // World genome placements and bond endpoints only depend on the camera.
-            refreshed=!motion || aspect!==previousAspect || focal!==previousFocal ||
+        molecules(camera,view,aspect,focal,continuous,time,looping){
+            // A local loop moves placements even while the camera is stationary.
+            refreshed=looping || !motion || aspect!==previousAspect || focal!==previousFocal ||
                 continuous!==previousContinuous || !previousView ||
                 view.some((value,i)=>value!==previousView[i]);
             if(refreshed){

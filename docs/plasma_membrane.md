@@ -49,11 +49,16 @@ opacity decay separately with squared optical distance beyond 4 nm.
 The final 5 nm taper the remaining contrast to zero. Up to 32 nm, a lower resolution pass projects
 DPPC phosphates and carbonyls, sterol C3/C17/C25 and protein alpha carbons into the chromatin
 optical thickness buffer. Their signed radii distinguish the head from the
-tail anchors. The resulting shadows and edge scattering are illustrative.
-The plasma envelope contributes only a distant silhouette, fading in between
-16 and 34 nm. It never draws a textured surface over the lipids.
+tail anchors. A wider density sample 0.69 nm from the midplane in each
+leaflet represents the chain bundle, including the sterol region. This diffuse
+core reaches 38 nm using the existing packing margin. The 26 nm atom
+horizon stays fixed. Shadows and edge scattering are illustrative.
+The plasma envelope adds a distant silhouette between 16 and 34 nm.
+The [shared fluid model](fluid_visibility.md) projects a seeded molecular
+density tile through the envelope up to the light range. Use #bilayer or
+#nuclear-bilayer to start near a grazing angle on the respective surface.
 The same triangle strip supplies the distant shape and the local anchor points.
-Revisiting a location reconstructs the motion from the world time and stable IDs.
+Revisiting a location reconstructs the driving motion from world time and stable IDs.
 
 ## Motion and limits
 
@@ -64,10 +69,47 @@ passes target 0.83 nm for DPPC and 0.85 nm for pairs containing cholesterol.
 Eight more prioritize gaps under 0.735 and 0.765 nm respectively. Four final
 passes prioritize all pairs within 0.715 nm. The solver works in the tangent plane of each lipid.
 
-The nearest neighbor limits the lateral swing of the two chains. Both tails
-twist together and bend with independent phases along their length. Each step
-recovers its axial component to keep carbon bonds at 0.153 nm. Shorter axial
-extension near the midplane leaves room for the opposing leaflet.
+Each DPPC carbonyl drives an independent free-ended ElasticStrand with five
+spans of three 0.153 nm bonds each. Tangential travel drives both chains.
+Their reaction impulses and moments move the head group before the next
+packing pass. Nearby DPPC pairs on the same leaflet exchange equal and
+opposite impulses proportional to relative recoil, tapering to zero at
+1.05 nm. The two leaflets share surface motion but have separate shear
+networks. Cholesterol and proteins constrain packing only.
+
+Parameters use visual time and relative mass units. Chain rigidity is 64,
+linear mass density 1 per nm and drag rate 4 per second. Head mass is 4,
+with inertia estimated at the root radius. Shear stiffness is 96 mass units
+per second squared. Solvent damping and a weak restoring force bound drift.
+The local cache follows leaflet, row and column through patch rebuilds.
+Missing sites expire after one absent update. Backward time or gaps over
+0.5 s reset the response. Integration caps elapsed time at 50 ms and root
+speed at 1.5 nm/s to limit kicks on slow frames.
+
+The rendered bend projects each span onto the direction perpendicular to
+the root pair in the tangent plane. Each tail stays on its own side of the
+pair. The nearest neighbor bounds the transverse excursion, reserving room
+for the zigzag and carbon radius. Each bond recovers its axial component
+to keep its length at 0.153 nm. The envelope remains a geometric safeguard.
+
+After advancing the attachments, the solver samples the same constrained
+carbon coordinates used for drawing, before the fine thermal shader offsets.
+For each chain the solver bounds the deviation of each carbon from its
+corresponding point on the first-to-last chord. If the minimum separation of
+the two chords at equal parameters exceeds the contact radius plus both
+deviations and a rounding margin, the pair cannot interact under the existing
+equal-index contact rule. All remaining pairs retain the full span tests and
+bidirectional reactions. This bound would need revision for contacts between
+different carbon indices.
+Each pair of neighboring DPPC sites tests all four chain combinations.
+Within each three-carbon span, the nearest matching-index pair below
+0.42 nm generates a soft repulsive impulse proportional to compression
+(stiffness 32 in the same relative units) and elapsed time. The contact
+shell starts outside the carbon diameter. Opposite impulses accumulate
+before changing any velocities. They act on mobile strand nodes, so
+attachment reactions arise during subsequent integration. This approximation
+excludes unmatched axial indices, opposite leaflets, and collisions within
+one lipid. It does not resolve continuous swept trajectories.
 
 This is a visual approximation with bounded motion, not a calibrated diffusion
 or force-field model. Constraints act on lipid centers and tail envelopes.

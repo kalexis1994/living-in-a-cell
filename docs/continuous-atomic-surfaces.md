@@ -123,21 +123,31 @@ describe that test only, not measurements of biological molecules.
 
 ## WebGL2 thermal evaluation
 
-The default uses GPU genome motion and CPU membrane motion.
+The default evaluates fine genome and membrane motion on the GPU.
 The world supports `?thermal=cpu` for reference and `?thermal=gpu` for vertex
 evaluation. Keep these parameters before the route fragment. Both paths use
 the same templates, atom count, distance limits, colors and surface slider.
 
 Rust prepares the filtered matrices once per template. Each matrix occupies
 three RGBA32F texels in column order. Slots 9 and 10 hold the genome and
-membrane matrices. Slot 11 is reserved for CPU reference displacements.
+membrane matrices. The genome uses the 2D binding on slot 11 for CPU reference displacements.
 The GPU samples matrices by template ID. The genome block supplies its
 seeded phase, and each bond carries both site IDs and phases, including
 the neighboring core at a linker junction. Stationary genome cameras reuse
 the instance buffers until the view, aspect, focal length or surface mode
 changes. CPU reference buffers instead include time-dependent positions.
 
-Membrane particles retain seven floats per sphere. GPU rows pack element,
+The DPPC pass uses one 34-texel record per visible molecule in an RGBA32F
+texture on slot 13. The first four texels hold the origin and phase, normal,
+tangent and collective translation. The next 30 hold the constrained carbon
+positions from contact sampling. When paused or outside the solver, Rust
+evaluates the same coordinates directly. The vertex shader reconstructs the
+remaining 20 sites from the shared local template. The 49 edges reference
+those same sites. A separate batch omits the bond pass beyond the smoothing
+range. Molecular bounds only cull uploads after the mechanics step.
+The 26 nm atom horizon and 38 nm core horizon remain unchanged.
+
+Protein and sterol particles retain seven floats per sphere. GPU rows pack element,
 tail, species and template site into a single exact integer, followed by
 phase and weight. Each phospholipid and sterol keeps one rigid collective
 translation in Rust. Fine vibrations use the GPU. Ester oxygen sites inherit
@@ -149,7 +159,7 @@ and the separate chromatin laboratory's coupled solver.
 This is an analytic vertex evaluation. No per-frame position readback is
 required. GPU and CPU arithmetic may differ by rounding at grazing edges.
 
-### Local comparison
+### Earlier comparison before DPPC instancing
 
 Chrome at 1440 × 820, seed 742470, continuous surface. Two passes per
 backend with a fixed 1/120 second simulation step, 200 stationary frames
@@ -164,4 +174,22 @@ rendering, transfer and simulation cost and depend on hardware and load.
 
 At 8.5 simulation seconds the mean absolute channel difference in matched
 700 × 440 central crops was below 0.005 on a 0–255 scale in both views and
-both surface styles. Keep the membrane override for further profiling.
+both surface styles.
+
+### DPPC instancing comparison
+
+Chrome WebGL2 at 800 × 450, seed 17, pore rim, continuous surface, with the
+same deterministic lateral movement and 1/60 s simulation increments. Two
+120-frame runs per backend in CPU, GPU, GPU, CPU order gave the following
+intervals between world view updates. Both paths include the same tail
+contact rejection test. The GPU option also enables genome vertex motion.
+
+| Backend | Median per run (ms) | 95th percentile per run (ms) |
+| --- | --- | --- |
+| CPU | 12.2, 11.5 | 14.8, 13.3 |
+| GPU | 8.7, 9.5 | 11.2, 12.8 |
+
+The slowest GPU frame took 24.9 ms. These short local measurements include
+simulation and drawing and do not predict performance on other devices.
+A fixed-time 550 × 300 crop before flight differed by less than 0.001 on
+average per channel on a 0–255 scale.

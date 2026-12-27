@@ -19,8 +19,8 @@ vec4 molecularLight(vec3 point,vec3 ray,vec3 normal,vec3 color,float distanceToE
         vec3 toLight=vec3(-.38,.62,.08)-point;
         float rangeSquared=dot(toLight,toLight);
         vec3 light=normalize(toLight);
-        float beam=smoothstep(lamp.y,lamp.x,-ray.z);
-        float attenuation=1./(1.+rangeSquared/225.);
+        float beam=beamStrength(-ray.z);
+        float attenuation=1./(1.+rangeSquared/(110.+1.4*visibilityRange()));
         float power=lamp.z*beam*attenuation;
         float diffuse=diffuseResponse(dot(light,normal));
         float shine=pow(max(0.,dot(normal,normalize(light-ray))),softRelief?14.:42.);
@@ -39,13 +39,6 @@ vec4 molecularLight(vec3 point,vec3 ray,vec3 normal,vec3 color,float distanceToE
             +specular*(softRelief?.10:.32)+rim*color*(softRelief?.08:.38);
     }
     float transmission=detailTransmission(distanceToEye,horizon);
-    if(lipidPass){
-        // Pigment contrast decays before the projected molecular relief.
-        float path=max(0.,distanceToEye-4.);
-        float saturation=exp(-.012*path*path);
-        float luminance=dot(lit,vec3(.2126,.7152,.0722));
-        lit=mix(luminance*vec3(.50,.84,.95),lit,saturation);
-        transmission=exp(-.009*path*path)*(1.-smoothstep(horizon-5.,horizon,distanceToEye));
-    }
+    lit=scatterColor(lit,distanceToEye);
     return vec4(lit*transmission,transmission);
 }

@@ -1,7 +1,8 @@
 //! Local constrained modes in nm. Template indices never depend on draw order.
+
+use super::histone_tail::{Tail, fade};
 use super::linker_path::{LinkerPaths, MAX_PAIRS, Placement};
 use super::{BLOCK_SIZE, Core, ThermalMotion};
-use crate::morphology::Variation;
 use glam::{Quat, Vec3};
 use std::collections::HashMap;
 
@@ -10,69 +11,6 @@ use crate::thermal_modes::{ATOMIC_RANGE, atomic_weight};
 const SOLVER_RANGE: f32 = 4.8;
 const NONE: usize = usize::MAX;
 
-struct Hinge {
-    nitrogen: usize,
-    axis: Vec3,
-    pivot: Vec3,
-    rotation: Quat,
-    translation: Vec3,
-}
-struct Tail {
-    hinges: Vec<Hinge>,
-    tip: usize,
-    end: usize,
-}
-// A short train of seeded impulses excites an underdamped bend. Replaying
-// the bounded history makes reactivation independent of the render cadence.
-fn bend_response(age: f32) -> f32 {
-    if !(0.0..1.2).contains(&age) {
-        return 0.;
-    }
-    let onset = 1. - fade(age, 0., 0.06);
-    1.65 * onset * fade(age, 0.85, 1.2) * (-4.4 * age).exp() * (15. * age).sin()
-}
-
-impl Tail {
-    fn prepare(&mut self, core: usize, time: f32, strength: f32) {
-        const PERIOD: f32 = 0.48;
-        let seed =
-            (core as u32).wrapping_mul(2654435761) ^ (self.tip as u32).wrapping_mul(2246822519);
-        let clock = time + Variation(seed).between(0., PERIOD);
-        let latest = (clock / PERIOD).floor() as i32;
-        let impulses: [_; 4] = std::array::from_fn(|i| {
-            let event = latest - i as i32;
-            let mut random = Variation(seed ^ (event as u32).wrapping_mul(3266489917));
-            let age = clock - event as f32 * PERIOD - random.between(0., 0.13);
-            (age, random.direction() * random.between(0.55, 1.15))
-        });
-        let count = self.hinges.len() as f32;
-        let mut rotation = Quat::IDENTITY;
-        let mut translation = Vec3::ZERO;
-        // Compose the root first. Each upstream segment inherits the complete
-        // transform of its parent, keeping both atoms of every N-CA axis fixed
-        // relative to that parent.
-        for (index, hinge) in self.hinges.iter_mut().rev().enumerate() {
-            let delay = index as f32 * 0.029;
-            let impulse: Vec3 = impulses
-                .iter()
-                .map(|(age, axis)| *axis * bend_response(age - delay))
-                .sum();
-            let gain = 0.16 + 0.32 * (index as f32 / count).powi(2);
-            let angle = strength * gain * impulse.dot(hinge.axis);
-            let turn = Quat::from_axis_angle(hinge.axis, angle);
-            translation += rotation * (hinge.pivot - turn * hinge.pivot);
-            rotation *= turn;
-            hinge.rotation = rotation;
-            hinge.translation = translation;
-        }
-    }
-    fn transform(&self, atom: usize, point: Vec3) -> Vec3 {
-        self.hinges
-            .iter()
-            .find(|h| atom < h.nitrogen)
-            .map_or(point, |h| h.rotation * point + h.translation)
-    }
-}
 struct Particle {
     atom: usize,
     body: usize,
@@ -103,6 +41,8 @@ pub(super) struct AtomicMotion {
     radii: Vec<f32>,
     bonds: Vec<Vec<(usize, f32)>>,
     tails: Vec<Tail>,
+    moving_tails: HashMap<usize, Vec<Tail>>,
+    core_mass: f32,
     blocks: Vec<(usize, usize, Vec3, f32)>,
     rows: HashMap<(usize, usize), usize>,
     pub offsets: Vec<f32>,
@@ -115,11 +55,6 @@ pub(super) struct AtomicMotion {
     buckets: Vec<usize>,
     next: Vec<usize>,
 }
-fn fade(distance: f32, inner: f32, outer: f32) -> f32 {
-    let t = ((outer - distance) / (outer - inner)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 impl AtomicMotion {
     pub fn new(
         pdb: &str,
@@ -133,40 +68,7 @@ impl AtomicMotion {
             .lines()
             .filter(|l| l.starts_with("ATOM  ") && l.len() >= 78 && l.is_ascii())
             .collect();
-        let mut tails = vec![];
-        // Exposed stretches of this specific 1KX5 template. Rotate the
-        // N-terminal side about N-CA, skipping proline's closed ring.
-        for (chain, limit) in [(b'E', 24), (b'A', 24), (b'H', 8), (b'B', 4), (b'G', 4)] {
-            let start = records
-                .iter()
-                .position(|l| l.as_bytes()[21] == chain)
-                .ok_or("Missing histone chain")?;
-            let mut hinges = vec![];
-            for (i, line) in records.iter().enumerate().skip(start) {
-                let residue = line[22..26].trim().parse::<usize>().unwrap_or_default();
-                if line.as_bytes()[21] != chain || residue > limit {
-                    break;
-                }
-                if line[12..16].trim() == "CA" && residue % 2 == 0 && &line[17..20] != "PRO" {
-                    if i == 0 || records[i - 1][12..16].trim() != "N" {
-                        return Err("Invalid N–CA axis".into());
-                    }
-                    hinges.push(Hinge {
-                        nitrogen: i - 1,
-                        pivot: rest[i],
-                        rotation: Quat::IDENTITY,
-                        translation: Vec3::ZERO,
-                        axis: (rest[i] - rest[i - 1]).normalize(),
-                    });
-                }
-            }
-            let end = hinges.last().ok_or("Missing histone terminus")?.nitrogen;
-            tails.push(Tail {
-                hinges,
-                tip: start,
-                end,
-            });
-        }
+        let tails = Tail::from_reference(&records, &rest)?;
         // Rest-length mechanical neighbors only, never used as chemical identity.
         let mut bonds = vec![vec![]; rest.len()];
         let mut order: Vec<_> = (0..rest.len()).collect();
@@ -218,6 +120,8 @@ impl AtomicMotion {
             radii,
             bonds,
             tails,
+            moving_tails: HashMap::new(),
+            core_mass: super::reference_core_mass(),
             blocks,
             rows: HashMap::new(),
             offsets: vec![],
@@ -237,6 +141,9 @@ impl AtomicMotion {
     pub fn active_count(&self) -> usize {
         self.particles.iter().filter(|p| p.mobility > 0.).count()
     }
+    pub fn reset_tails(&mut self) {
+        self.moving_tails.clear();
+    }
     pub fn clear(&mut self) {
         self.rows.clear();
         self.offsets.clear();
@@ -249,6 +156,35 @@ impl AtomicMotion {
     pub fn row(&self, core: usize, first: usize) -> f32 {
         self.rows.get(&(core, first)).map_or(-1., |&row| row as f32)
     }
+    pub fn exchange_impulses(
+        &mut self,
+        motion: &mut ThermalMotion,
+        cores: &[Core],
+        core: usize,
+        dt: f32,
+    ) {
+        let pose = motion.pose(cores, core);
+        let tails = self
+            .moving_tails
+            .entry(core)
+            .or_insert_with(|| self.tails.clone());
+        let mut reaction = crate::elastic_strand::BodyImpulse::default();
+        for tail in tails {
+            let (lever, impulse) = tail.advance(
+                Placement {
+                    origin: pose.center,
+                    rotation: pose.rotation,
+                },
+                None,
+                dt,
+                1.,
+                motion.thermal_scale,
+            );
+            reaction.add_at(lever, impulse);
+        }
+        motion.react(core, reaction, self.core_mass);
+    }
+
     pub fn update(
         &mut self,
         motion: &ThermalMotion,
@@ -258,6 +194,11 @@ impl AtomicMotion {
         temperature: f32,
     ) {
         self.clear();
+        // Keep dormant snapshots for return visits, bounded independently of arm length.
+        if self.moving_tails.len() > 256 {
+            self.moving_tails
+                .retain(|core, _| motion.active.contains(core));
+        }
         let amplitude = (temperature.clamp(0., 500.) / 310.).sqrt();
         let mut junctions = vec![];
         for &core in &motion.active {
@@ -335,7 +276,7 @@ impl AtomicMotion {
             return;
         }
         self.find_contacts();
-        let contact_passes = if self
+        let mut contact_passes = if self
             .contacts
             .iter()
             .any(|c| self.particles[c.a].body != self.particles[c.b].body)
@@ -344,7 +285,21 @@ impl AtomicMotion {
         } else {
             5
         };
-        for pass in 0..contact_passes + 55 {
+        for pass in 0..95 {
+            // New tail poses can bring a linker deep into a neighboring residue.
+            // Extend the contact solve only while a mobile pair is still crowded.
+            if pass == contact_passes
+                && pass < 40
+                && self.contacts.iter().any(|pair| {
+                    let a = &self.particles[pair.a];
+                    let b = &self.particles[pair.b];
+                    a.body != b.body
+                        && a.mobility.min(b.mobility) > 0.5
+                        && a.position.distance_squared(b.position) < 0.205 * 0.205
+                })
+            {
+                contact_passes += 5;
+            }
             if pass < contact_passes {
                 for pair in &self.contacts {
                     pair.project(&mut self.particles, true);
@@ -409,15 +364,8 @@ impl AtomicMotion {
         let wave = crate::thermal_modes::thermal_wave(body.time, phase);
         let strength = amplitude * (body.time * 4.).min(1.);
         let core_eye = body.rotation.conjugate() * -body.origin;
-        let tail_weight = |tail: &Tail| fade(self.rest[tail.tip].distance(core_eye), 6., 12.);
-        if body.start == 0 {
-            for tail in &mut self.tails {
-                let weight = tail_weight(tail);
-                if weight > 0. {
-                    tail.prepare(stream, body.time, strength * weight);
-                }
-            }
-        }
+        let tails = self.moving_tails.get(&body.core).unwrap_or(&self.tails);
+        let tail_weight = |tail: &Tail| fade(self.rest[tail.tip].distance(core_eye), 16., 24.);
         let core_blocks = CORE_END.div_ceil(BLOCK_SIZE);
         let count = if frames.is_empty() {
             core_blocks
@@ -449,8 +397,7 @@ impl AtomicMotion {
             let near = (opening.is_some() && first < 6021)
                 || center.distance_squared(eye) < (ATOMIC_RANGE + radius).powi(2);
             let flex = body.start == 0
-                && self
-                    .tails
+                && tails
                     .iter()
                     .any(|t| t.tip < end && t.end + 1 >= first && tail_weight(t) > 0.);
             if !near && !flex {
@@ -462,7 +409,7 @@ impl AtomicMotion {
                 let delta = opening.map_or(Vec3::ZERO, |b| b.offsets[atom]);
                 let distance = (point + delta).distance(eye);
                 let tail = if flex {
-                    self.tails.iter().find(|t| atom >= t.tip && atom <= t.end)
+                    tails.iter().find(|t| atom >= t.tip && atom <= t.end)
                 } else {
                     None
                 };
@@ -470,7 +417,7 @@ impl AtomicMotion {
                 let weight = atomic_weight(distance);
                 if distance > SOLVER_RANGE + 0.45
                     && bend == 0.
-                    && !(flex && self.tails.iter().any(|t| atom == t.end + 1))
+                    && !(flex && tails.iter().any(|t| atom == t.end + 1))
                 {
                     // Outside the contact shell only sample the cached modes.
                     if weight > 0. {
@@ -618,13 +565,6 @@ impl Constraint {
 mod tests {
     use super::*;
     use crate::{Explorer, chromatin_arm::ChromatinArm};
-    #[test]
-    fn tail_impulse_has_a_delayed_rebound_and_settles() {
-        assert_eq!(bend_response(-0.01), 0.);
-        assert!(bend_response(0.10) > 0.9);
-        assert!(bend_response(0.30) < -0.35);
-        assert_eq!(bend_response(1.20), 0.);
-    }
     #[test]
     fn near_field_bends_the_tip_and_keeps_bonds_and_identity() {
         let mut arm = ChromatinArm::new(include_str!("../../web/structures/1KX5.pdb")).unwrap();

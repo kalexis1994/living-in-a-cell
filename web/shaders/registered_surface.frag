@@ -11,13 +11,13 @@ void main(){
     if(d>=fluidLimit)discard;
     float facing=abs(dot(normal,normalize(point)));
     if(shadowPass){
-        pixel=vec4(0.,0.,0.,(.64-.24*facing)*shadowWeight(d));
+        pixel=vec4(0.,membraneScatter(d,facing),0.,(.64-.24*facing)*shadowWeight(d));
         return;
     }
     float light=.22+.65*abs(dot(normal,normalize(vec3(.3,.62,.8))));
     float transmission=shadowWeight(d);
-    float beam=smoothstep(.75,.97,-point.z/d);
-    vec3 diffuse=regionTint*light*(.19+.54*beam)*transmission;
+    float beam=beamStrength(-point.z/d);
+    vec3 diffuse=scatterColor(regionTint,d)*light*(.07+.65*beam*lightThroughFluid(d))*transmission;
     pixel=vec4(diffuse,transmission*.64);
     gl_FragDepth=log2(1.-point.z)/17.;
 }

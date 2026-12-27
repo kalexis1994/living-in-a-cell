@@ -12,6 +12,7 @@ in vec3 ray;
 uniform int selected;
 uniform int pass;
 uniform float horizon;
+#include "fluid.glsl"
 uniform int technique;
 uniform float splitX;
 out vec4 pixel;
@@ -71,8 +72,7 @@ void main(){
     float rim=pow(max(0.,1.+dot(direction,normal)),2.);
     vec3 lit=tint*(.45+.64*max(0.,dot(normal,light)))+brilliance*.36+rim*vec3(.24,.32,.38);
     // Increase optical density gradually after the clear foreground.
-    float path=max(0.,depth-6.)/(horizon-6.);
-    float transmission=exp(-4.60517*path*(.42+.58*path))*(1.-smoothstep(.80,1.,path));
+    float transmission=detailTransmission(depth,horizon)*lightThroughFluid(depth);
     if(selected==atomKey)lit=vec3(1.,.88,.22);
     pixel=vec4(mix(vec3(.04,.071,.113),lit,transmission),1.);
 }
