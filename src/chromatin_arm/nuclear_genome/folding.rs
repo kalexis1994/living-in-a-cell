@@ -6,6 +6,45 @@ use glam::IVec3;
 pub(super) const OPEN: usize = 0;
 pub(super) const COMPACT: usize = 1;
 const VARIANTS: usize = 8;
+const BASE_FOLDS: usize = 2 + 2 * VARIANTS;
+
+pub(super) fn variant(kind: usize, random: &mut Variation) -> usize {
+    if kind > COMPACT {
+        return kind;
+    }
+    BASE_FOLDS + 2 * (random.between(0., VARIANTS as f32) as usize) + kind
+}
+
+// Move an elbow across its unit square if the opposite corner is free.
+// In dense regions, reconnect two parallel edges and reverse the inner
+// subpath instead. Neither operation changes the endpoints or core count.
+fn vary_path(path: &mut [IVec3], random: &mut Variation) {
+    let mut occupied = [false; CAPACITY];
+    for &point in path.iter() {
+        occupied[slot(point)] = true;
+    }
+    for _ in 0..path.len() * 6 {
+        let i = random.between(1., (path.len() - 1) as f32) as usize;
+        let a = path[i - 1];
+        let b = path[i];
+        let c = path[i + 1];
+        let corner = a + c - b;
+        if (a - c).length_squared() == 2 && !occupied[slot(corner)] {
+            occupied[slot(b)] = false;
+            occupied[slot(corner)] = true;
+            path[i] = corner;
+        } else {
+            let end = (i + 48).min(path.len() - 1);
+            for j in i + 2..end {
+                if (path[j] - a).length_squared() == 1 && (path[j + 1] - b).length_squared() == 1 {
+                    path[i..=j].reverse();
+                    break;
+                }
+            }
+        }
+    }
+}
+
 const EMPTY: u16 = u16::MAX;
 
 pub(super) struct Fold {
@@ -21,9 +60,10 @@ impl Fold {
 
     pub fn catalog() -> Vec<Self> {
         let full: [_; CAPACITY] = std::array::from_fn(|i| territory_cell(i, 3).as_ivec3());
-        (0..2 + VARIANTS * 2)
-            .map(|kind| {
-                let mut random = Variation(0x9275240d ^ kind as u32);
+        (0..BASE_FOLDS + 2 * VARIANTS)
+            .map(|index| {
+                let kind = if index < BASE_FOLDS { index } else { index % 2 };
+                let mut random = Variation(0x9275240d ^ (index as u32).wrapping_mul(0x9e37_79b9));
                 let mut path = Vec::with_capacity(CAPACITY);
                 for octant in 0..8 {
                     // Every 2x2x2 Hilbert subpath begins and ends on adjacent
@@ -50,6 +90,7 @@ impl Fold {
                         }
                     }
                 }
+                vary_path(&mut path, &mut random);
                 let mut inverse = [EMPTY; CAPACITY];
                 for (index, &point) in path.iter().enumerate() {
                     inverse[slot(point)] = index as u16;
@@ -88,10 +129,21 @@ pub(super) fn layout(seed: u32, count: usize, folds: &[Fold]) -> Vec<usize> {
 mod tests {
     use super::*;
     #[test]
+    fn open_and_compact_routes_each_have_distinct_variants() {
+        let folds = Fold::catalog();
+        for kind in [OPEN, COMPACT] {
+            let paths: std::collections::HashSet<_> = (0..VARIANTS)
+                .map(|i| &folds[BASE_FOLDS + 2 * i + kind].path)
+                .collect();
+            assert_eq!(paths.len(), VARIANTS);
+        }
+    }
+
+    #[test]
     fn all_folds_retain_ports_unique_sites_and_face_continuity() {
         let folds = Fold::catalog();
         for (kind, fold) in folds.iter().enumerate() {
-            let expected = match kind {
+            let expected = match if kind < BASE_FOLDS { kind } else { kind % 2 } {
                 OPEN => 128,
                 COMPACT => 512,
                 _ => 320,

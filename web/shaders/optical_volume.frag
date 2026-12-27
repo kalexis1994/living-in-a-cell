@@ -10,6 +10,8 @@ uniform vec3 eye;
 uniform mat3 worldToLocal;
 uniform mat4x3 palette;
 uniform float voxelSize;
+uniform float cascadeScale;
+uniform float lampPower;
 uniform float nearDistance;
 uniform float maxDistance;
 uniform float densityScale;
@@ -30,14 +32,13 @@ void main(){
     // Integrate absorption and smooth self-shadowing along the ray. Each
     // sample carries its own pigment, depth and light, including thin wisps.
     float cursor=start;
-    vec3 light=cameraToLocal*normalize(vec3(-.42,.55,1.));
     vec3 lit=vec3(0.);
     float coverage=0., transmittance=1.;
-    float beam=beamStrength(-direction.z);
+    float beam=lampPower*beamStrength(-direction.z);
     for(int i=0;i<330;i++){
         if(cursor>=end || transmittance<.012)break;
         // Interpolate adjacent density cascades before computing opacity.
-        float distanceInVoxels=cursor/voxelSize;
+        float distanceInVoxels=cursor*cascadeScale/voxelSize;
         float level=smoothstep(36.,146.,distanceInVoxels)
                    +smoothstep(146.,410.,distanceInVoxels);
         float footprint=voxelSize*exp2(level);
@@ -53,9 +54,11 @@ void main(){
         float weight=transmittance*opacity;
         transmittance*=1.-opacity;
         float exposure=lightThroughFluid(d)*(1.-smoothstep(.80*maxDistance,maxDistance,d));
-        float shadow=dot(textureLod(populations,address+light*footprint*1.4/size,level),channels);
-        float diffuse=.52+.48*exp(-1.6*shadow);
-        vec3 color=scatterColor(palette*weights/mass,d);
+        // The lamp and eye share a ray. The mean of the entrance and exit
+        // transmissions integrates the return path within this interval.
+        float returnPath=transmittance+.5*weight;
+        float diffuse=.18+1.34*returnPath;
+        vec3 color=volumeRadiance(palette*weights/mass,d);
         lit+=color*(beam*diffuse*weight*exposure);
         coverage+=weight*exposure;
     }

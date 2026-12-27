@@ -7,9 +7,8 @@ use std::f32::consts::TAU;
 
 use super::loop_motor::{Phase, Properties, Response};
 pub(super) struct Site {
-    pub tile: usize,
     pub center: Vec3,
-    pub model: Option<Extrusion>,
+    pub model: Extrusion,
 }
 
 impl Site {
@@ -24,15 +23,11 @@ impl Site {
             .unwrap()
             .0
             + chromosome.first_tile;
+        let model = Extrusion::new(genome, tile);
         Self {
-            tile,
             center: tile_center(genome.tiles[tile].cell),
-            model: None,
+            model,
         }
-    }
-    pub fn load(&mut self, genome: &Genome) -> &mut Extrusion {
-        self.model
-            .get_or_insert_with(|| Extrusion::new(genome, self.tile))
     }
 }
 
@@ -42,13 +37,13 @@ pub(super) struct Extrusion {
     pub up: Vec3,
     pub front: Vec3,
     across: Vec3,
-    seed: u32,
+    pub seed: u32,
     rotation: Quat,
     left: Core,
     right: Core,
     incoming: SlidingLink,
     outgoing: SlidingLink,
-    response: Response,
+    pub response: Response,
     rest: f32,
     pub span: f32,
 }
@@ -161,7 +156,16 @@ impl Extrusion {
             self.progress(),
             self.span,
             self.response.load(),
+            self.response.cycles as f32,
         ]
+    }
+    fn departure(&self) -> f32 {
+        match self.response.phase {
+            Phase::Departing => smooth(self.response.age / self.response.motor.departure_seconds),
+            Phase::Loading => 1. - smooth(self.response.age / self.response.motor.loading_seconds),
+            Phase::Recovering | Phase::Waiting => 1.,
+            _ => 0.,
+        }
     }
     fn contact_offset(&self, incoming: bool) -> Vec3 {
         let local = self.response.contacts[usize::from(!incoming)].offset;
@@ -172,9 +176,10 @@ impl Extrusion {
         };
         let pull = (self.up - (anchor - self.base).normalize_or_zero()).normalize_or_zero();
         (self.across * local.x + pull * local.y + self.front * local.z).clamp_length_max(0.52)
+            * (1. - self.departure())
     }
-    pub fn advance(&mut self, seconds: f32, viscosity: f32) -> Deformation {
-        self.response.step(seconds, viscosity);
+
+    pub fn sample(&mut self) -> Deformation {
         let incoming = self.contact_offset(true);
         let outgoing = self.contact_offset(false);
         let half_width = self.across * self.response.motor.gate_half_width_nm;
@@ -208,12 +213,15 @@ impl Extrusion {
 
     // Coarse protein envelopes represented by overlapping colored sites.
     // Two lobes flank the DNA contacts. Flexible arms meet at a hinge.
-    pub fn protein(&self) -> Vec<f32> {
+    pub fn protein(&self, molecule_seed: u32) -> Vec<f32> {
         let mut data = Vec::new();
-        let mut variation = crate::morphology::Variation(self.seed);
+        let mut variation = crate::morphology::Variation(molecule_seed);
+        let departure = self.departure();
+        let visibility = 1. - smooth((departure - 0.65) / 0.35);
         let mut site = |center: Vec3, radius: f32, tint: [f32; 3]| {
             // Persistent irregular clusters approximate the unresolved protein surface.
-            let center = center + variation.direction() * 0.065;
+            let center =
+                center + self.front * (departure * departure * 6.) + variation.direction() * 0.065;
             for i in 0..7 {
                 let scale = if i == 0 {
                     0.
@@ -224,6 +232,7 @@ impl Extrusion {
                 data.extend(point.to_array());
                 data.push(
                     radius
+                        * visibility
                         * if i == 0 {
                             0.68
                         } else {
@@ -236,8 +245,8 @@ impl Extrusion {
         };
         let released = match self.response.phase {
             Phase::Relaxing => 1. - self.progress(),
-            Phase::Loading => 1. - smooth(self.response.age / self.response.motor.loading_seconds),
-            _ => 0.,
+            Phase::Departing => 1.,
+            _ => departure,
         };
         let arm = [0.60, 0.37, 0.95];
         let head = [0.88, 0.62, 1.];

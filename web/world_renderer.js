@@ -22,7 +22,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
     const genomeMotion=thermalRenderer(gl,world,genome,9,backend!=="cpu");
     const chromatin=await nuclearRenderer(gl,genome,lamp,genomeMotion);
     const liquid=await liquidRenderer(gl,genome,{
-        size:[64,64,64],origin:[.5,.5,.5],voxel:genome.volume_width()/64
+        separateFiber:true,size:[64,64,64],origin:[.5,.5,.5],voxel:genome.volume_width()/64
     });
     const scenery=new WorldScenery(seed);
     const procedural=new PlasmaMembrane(seed);
@@ -30,13 +30,13 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
     const drawInstances=membraneMotion && await lipidInstances(gl,procedural,lamp,membraneMotion);
     const outer=PlasmaMembrane.nuclear_layer(seed,false);
     const inner=PlasmaMembrane.nuclear_layer(seed,true);
-    const volumes=await opticalVolumes(gl);
+    const volumes=await opticalVolumes(gl,lamp);
     const bilayer=await bilayerRenderer(gl,procedural);
     const pores=await createPoreRenderer(gl,seed,[outer,inner],lamp,redraw,volumes,world);
     let gridCenter;
     const uploadChromatin=volumes.add({
-        size:[128,128,128],channels:1,voxel:4,near:22,far:208,density:.52,
-        palette:[.36,.65,.72,0,0,0,0,0,0,0,0,0],
+        size:[128,128,128],channels:2,voxel:4,near:22,far:208,density:.52,cascadeScale:3.2,
+        palette:[.31,.69,.76,.74,.46,.68,0,0,0,0,0,0],
         frames:()=>{
             const [x,y,z]=world.world_eye();
             return new Float32Array([x-gridCenter[0],y-gridCenter[1],z-gridCenter[2],1,0,0,0,1,0,0,0,1]);
@@ -131,7 +131,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         liquid.finish(view,membrane===measured || !!field,false,field?.registered()?[.95,.53,2.3]:lamp,focal,time);
     }
     function draw(view,focal,time,inspector,seconds){
-        const ratio=Math.min(devicePixelRatio,2);
+        const ratio=Math.min(devicePixelRatio,document.body.classList.contains("touch")?1.5:2);
         const width=Math.round(canvas.clientWidth*ratio);
         const height=Math.round(canvas.clientHeight*ratio);
         if(!initialized || canvas.width!==width || canvas.height!==height){
@@ -143,7 +143,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         const patchOnly=membrane===measured || !!field;
         if(field)elevation=field.localize(world,membrane,time);
         assembling=!patchOnly && genome.update_assembly(world,seconds);
-        looping=!patchOnly && genome.update_loop(world,seconds);
+        looping=!patchOnly && genome.sample_loops(world);
         const movingTails=!patchOnly && genome.advance_tails(world,time,seconds);
         const visible=patchOnly?[]:scenery.visible_particles(world);
         const activity=!patchOnly && world.ribosome_distance()<2600?world.translation(time):null;

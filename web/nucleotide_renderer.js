@@ -1,5 +1,5 @@
 import {translate} from "./localization.js";
-import {compileProgram} from "./renderer.js";
+import {cameraLens,compileProgram} from "./renderer.js";
 import {uploadField} from "./molecular_field_renderer.js";
 
 export async function nucleotideRenderer(canvas,scene){
@@ -33,6 +33,7 @@ export async function nucleotideRenderer(canvas,scene){
         residues+=copies;
         atoms+=copies*count;
     }
+    const optics=await cameraLens(gl);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.DITHER);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -111,7 +112,9 @@ export async function nucleotideRenderer(canvas,scene){
         gl.bufferSubData(gl.ARRAY_BUFFER,0,poses);
         const query=timer && pending.length<12?gl.createQuery():null;
         if(query)gl.beginQuery(timer.TIME_ELAPSED_EXT,query);
+        optics.begin();
         render();
+        optics.present();
         if(query){
             gl.endQuery(timer.TIME_ELAPSED_EXT);
             pending.push({query,row});

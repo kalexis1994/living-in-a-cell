@@ -14,7 +14,38 @@ The 64³ volume records occupancy independently of chromosome ID. The nuclear vi
 
 [View the nucleus](http://localhost:8765/?seed=17#nucleus) or [fly to the first copy](http://localhost:8765/?seed=17#genome). The cell viewer owns the camera. Choose a homolog in the chromosome menu and use **Go to fiber**. The counter shows resident cores and the estimated total. The reference model uses 46,XX in G1. A and B identify the two copies without assigning ancestry. Chromosome lengths come from the [GRCh38 placed scaffold and gap totals](https://www.ncbi.nlm.nih.gov/grc/human/data?asm=GRCh38). Dividing each length by an assumed 197 bp per repeat and rounding each copy up gives 30,772,028 logical cores. Those counts are illustrative. The model neither loads a human sequence nor guarantees base-by-base coverage.
 
-The global seed chooses the layout and supplies a common mask for 46 distinct streams. Multiplication by an odd stride followed by XOR with that mask assigns one stream per copy. All positions are in nanometers. The nominal nuclear radius is 3,000 nm. A seeded spanning tree joins adjacent eight-tile cycles inside the deformed envelope with clearance for the nucleolus and the central reference fragment. Each copy gets an independent interval of that coarse path. No DNA link crosses from one chromosome to the next. Tiles are 102 nm across. Each uses a rotated and reflected path on a lattice with 12.75 nm nominal spacing. The shared endpoints on neighboring faces preserve continuity. This packing is synthetic, with a lattice bias and approximate steric clearance. It does not infer experimental territory boundaries or homolog-specific variants.
+The global seed chooses the layout and supplies a common mask for 46 distinct streams. Multiplication by an odd stride followed by XOR with that mask assigns one stream per copy. All positions are in nanometers. The nominal nuclear radius is 3,000 nm. Each chromosome copy gets a separate connected territory inside the deformed envelope with clearance for the nucleolus and central reference fragment. No DNA link crosses from one chromosome to the next. Tiles are 102 nm across. Each uses a rotated and reflected path on a lattice with 12.75 nm nominal spacing. The shared endpoints on neighboring faces preserve continuity. This packing is synthetic, with a lattice bias and approximate steric clearance. It does not infer experimental territory boundaries or homolog-specific variants.
+
+### Interphase territories
+
+Use `?seed=17&fold=territory#genome` or select a copy and choose **Territory edge**.
+The camera seeks open space beside that copy, preferring an interface with
+another copy. The local optical volume interpolates between teal and mauve
+by copy ID. These tints are visual cues, not unique labels or chemical data.
+The two channels split the same deposit and use a 4 MiB base texture when
+resident. Close molecular colors remain independent. Fluid limits still
+apply, so an entire territory may extend well beyond the light.
+
+Each 204 nm block holds eight tiles. The seeded layout shuffles the copies
+and recursively divides the admissible blocks in proportion to their tile
+budgets. A curved cut favors the longest direction of each group. Both
+halves must be face-connected. Each copy grows a separate spanning tree
+from near its centroid with random variation in the order of growth.
+Unused blocks form gaps near the irregular edges. The tree stitches local
+cycles into a single path, truncated at the copy's own tile and core counts.
+Only coarse positions, fold templates and indices are required globally.
+The layout is reproducible within this algorithm version. Older seeds
+retain their nominal lengths but resolve to new spatial positions.
+
+This is a synthetic packing model. The boundaries are static at block
+resolution, with local bends shared by neighboring fibers. No Hi-C data,
+experimental territory shapes or chromosome-specific radial preferences
+are imposed. The model does not resolve full steric interactions.
+The shared camera cone modulates reflected light in the volume, bilayers,
+scattering fluid and atomic material. Its angular falloff uses view space.
+A distance term uses the fluid reach. The unlit material still absorbs
+background light. This is an appearance approximation without global
+illumination or shadow maps.
 
 ### Hierarchical packing in the cell viewer
 
@@ -34,7 +65,35 @@ adjacent endpoints. The ramp varies the number of full paths per octant
 from seven to one or the reverse, with seeded choices of their locations.
 The resulting compact, transitional and sparse tiles fit 512, 320 and 128
 cores in equal volumes. The last tile of a chromosome can be partial.
-A common transverse bend and small per-site jitter break up the lattice.
+A seeded stream chooses among eight paths for each compact or sparse tile.
+A corner can move to an empty site across its unit square. Reversing a
+subpath between parallel edges also changes the path through dense tiles.
+Both operations retain adjacent lattice steps, unique sites and the same
+terminal positions. The inverse lookup follows the chosen variant.
+
+Each coordinate is displaced by a shared 512 × 512 transverse field. The
+fields combine seeded axial and oblique walks to avoid identical profiles
+along parallel rows. Each input walk stays within 10.5 nm of zero. Each
+combined displacement is bounded by 21 nm and the difference between
+adjacent samples by 2.65 nm. These three tables use 3 MiB per genome.
+The same field spans all tiles and copies. The nominal axial
+spacing of face neighbors is preserved before the 0.15–0.68 nm site jitter.
+The local lookup expands by the maximum displacement beyond a half cell
+and then checks the final center against the original spherical radius.
+This reduces straight sight lines without modeling steric relaxation.
+A foreground pass projects the resident molecular blocks ahead of the
+volume and behind the visible atoms. It starts before atomic detail fades
+and reaches 38 nm. A world-aligned 4 nm optical grid starts contributing
+at 22 nm. It distributes 76/255 of the nominal weight at the core center
+and 120/255 across six oriented samples from the 1KX5 DNA path. Three
+samples between successive terminal contacts share the remaining 59/255.
+These chords approximate the linkers only in the optical pass. Each
+overlapping window reuses the old density and computes incoming slabs.
+The cache uses an additional 4 MiB when populated. The coarse 64³ shadow
+field distributes each group of up to 64 cores to eight neighboring grid
+points using a representative warped position from the chain.
+The first mip blend spans 45–182.5 nm for this grid. Other molecular
+volumes keep their original cascade distances.
 All variants retain identical entry and exit ports and face-adjacent steps.
 Sparse paths consume fewer consecutive ordinals per volume. No nucleosomes
 are removed from the chromosome or hidden to produce the effect.
@@ -174,10 +233,17 @@ Each exit uses the same 1KX5 hinge bias. The model does not resolve every possib
 
 Open `/?seed=742470&fold=loop#genome` or use **Cohesin loop** on the chromosome panel.
 Each copy has one reproducible example in an open tile near one third of its chain.
-Only the site metadata is indexed in advance. The local model loads within 95 nm
-of the tile center or on a bookmark visit. It steps within 65 nm of the site,
-freezes elsewhere and retains its random stream. The nearest site supplies the
-panel and protein surface. Pausing freezes both motor and contact motion.
+The 46 sites share 30 reusable complexes. Only sites with a reserved
+complex advance mechanical state at 120 Hz. A common eight-second prehistory
+staggers requests by copy seed and is excluded from the time display.
+The site keeps its DNA when the complex leaves. The violet envelope moves
+along the local normal and fades by reducing the radii of its render sites.
+This is an illustrative handoff. Free complexes have inventory identities
+but no spatial trajectory, diffusion model or resolved gate topology.
+See [event scheduling](autonomous-cell-processes.md#stage-2--schedule-sparse-events-and-finite-resources).
+The 95 nm tile test and 65 nm site test gate detailed linker reconstruction
+and protein rendering only. Every nearby site contributes geometry. The
+nearest supplies the panel. Pausing freezes the clock and contact motion.
 
 The example draws inspiration from two-sided extrusion in
 [Davidson et al. (2019)](https://pubmed.ncbi.nlm.nih.gov/31753851/).

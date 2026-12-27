@@ -25,7 +25,7 @@ void main(){
     vec3 point=distanceToEye*ray;
     gl_FragDepth=log2(1.-point.z)/17.;
     vec3 normal=(point-center)/radius;
-    vec3 light=normalize(vec3(-.5,.75,.65));
+    vec3 light=normalize(cameraLampPosition-point);
     float specular=pow(max(0.,dot(normal,normalize(light-ray))),25.);
     float rim=pow(max(0.,1.+dot(ray,normal)),2.);
     vec3 lit=color*(.38+.75*max(0.,dot(normal,light)))+specular*.32+rim*color*.38;

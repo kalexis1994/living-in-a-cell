@@ -58,6 +58,6 @@ void main(){
     float exposure=coverage*smoothstep(13.,29.,d)*lightThroughFluid(d);
     exposure*=1.-.47*smoothstep(90.,230.,d);
     float beam=beamStrength(-ray.z);
-    float diffuse=.71+.34*abs(dot(normal,normalize(vec3(-.38,.62,1.))));
-    pixel=vec4(scatterColor(light,d)*beam*diffuse,1.-transmission)*exposure;
+    float diffuse=.71+.34*abs(facing);
+    pixel=vec4(volumeRadiance(light,d)*beam*diffuse,1.-transmission)*exposure;
 }

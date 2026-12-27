@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>Living in a Cell</title>
-<link rel="stylesheet" href="interface.css"><link rel="stylesheet" href="world.css">
+<link rel="stylesheet" href="interface.css"><link rel="stylesheet" href="world.css"><link rel="stylesheet" href="touch.css">
 <canvas aria-label="Eukaryotic cell explorer"></canvas><div id="reticle" aria-hidden="true"></div>
 <header><strong><svg viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14"/><circle cx="13" cy="14" r="6"/><path d="M22 10l2 3m-6 9 3-2M9 22l2 2"/></svg>Living in a Cell</strong>
 <span id="region"></span><div class="actions"><button id="back" hidden>Close inspector</button><button id="pause">Ⅱ Pause</button><button id="flight">Fly　 F</button></div><select id="language" aria-label="Language" style="width:58px"><option value="es">ES</option><option value="en">EN</option></select></header>
@@ -53,7 +53,7 @@
 <button id="visitCopy">Go to fiber</button>
 <div id="foldVisits" role="group" aria-label="Chromatin packing">
 <button data-fold="0">Euchromatin</button><button data-fold="1">Heterochromatin</button>
-<button data-fold="2">Packing transition</button>
+<button data-fold="2">Packing transition</button><button data-fold="5">Territory edge</button>
 </div>
 <button id="visitAssembly">Nucleosome assembly</button>
 <div id="assemblyPanel" hidden>
@@ -70,6 +70,11 @@
 <div id="loopPanel" hidden>
 <div><b id="loopPhase"></b><span id="loopSpan"></span></div>
 <progress id="loopProgress" value="0" max="1" aria-label="Loop extension"></progress>
+<div><span>Cell time</span><span id="cellTime"></span></div>
+<div><span>Cycle</span><span id="loopCycle"></span></div>
+<div><span>Cohesin at site</span><span id="loopMolecule"></span></div>
+<div><span>Free cohesins</span><span id="loopFree"></span></div>
+<div><span>Sites in queue</span><span id="loopWaiting"></span></div>
 <div><span>Motor load</span><span id="loopLoad"></span></div>
 <label for="loopViscosity">Relative viscosity</label>
 <div><input id="loopViscosity" type="range" min="0.5" max="2" value="1" step="0.05"><span id="viscosityValue">1×</span></div>
@@ -90,6 +95,25 @@
 </div>
 <div id="hint"></div>
 </footer>
+<div id="touchFlight" hidden>
+  <div id="travelSpeed"><button id="slower" aria-label="Slow down">−</button><button id="faster" aria-label="Speed up">+</button></div>
+  <div id="touchHint">Swipe to look around</div>
+  <div id="stick" role="group" aria-label="Move">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><path d="M54 17l6-6 6 6M54 103l6 6 6-6M17 54l-6 6 6 6M103 54l6 6-6 6"/></svg>
+    <div id="thumb"></div>
+  </div>
+  <button id="boost" aria-label="Hold for triple speed">×3</button>
+  <div id="verticalFlight"><button id="ascend" aria-label="Ascend">↑</button><button id="descend" aria-label="Descend">↓</button></div>
+  <div id="touchBar">
+    <button data-sheet="destinations"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5z"/></svg>Destinations</button>
+    <button data-sheet="details"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/></svg>Details</button>
+    <button data-sheet="appearance"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>View</button>
+  </div>
+  <div id="touchSheet" hidden>
+    <div id="sheetHeader"><b id="sheetTitle"></b><button id="dismissSheet" aria-label="Close">×</button></div>
+    <div id="sheetBody"><div id="destinations"></div><div id="details"></div><div id="appearance"></div></div>
+  </div>
+</div>
 <output>Loading cell…</output>
 <script type="module" src="world.js"></script>
 </html>

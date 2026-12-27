@@ -1,4 +1,8 @@
 {
+  "pool": {
+    "capacity": 30,
+    "recovery_seconds": [0.5, 2.5]
+  },
   "dna": {
     "rigidity": 7600.0,
     "mass_per_nm": 1.0,
@@ -15,6 +19,7 @@
     "feed_nm_per_second": 1.4,
     "stall_load": 480.0,
     "loading_seconds": 1.0,
+    "departure_seconds": 0.8,
     "holding_seconds": 1.8,
     "gate_half_width_nm": 2.55
   },

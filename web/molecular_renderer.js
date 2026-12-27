@@ -1,5 +1,5 @@
 import {translate} from "./localization.js";
-import {compileProgram, sphereBatch} from "./renderer.js";
+import {cameraLens,compileProgram, sphereBatch} from "./renderer.js";
 
 // A segment always retains its original atom interval. Visibility never changes IDs.
 function visible(bounds,view,aspect,focal) {
@@ -20,6 +20,7 @@ function bindTexture(gl,unit) {
 export async function molecularRenderer(canvas, dna, spheres) {
     const gl = canvas.getContext("webgl2", {antialias:true});
     if (!gl) throw Error(translate("This scene requires WebGL2."));
+    const lens=await cameraLens(gl);
     const atoms = await compileProgram(gl,"atom");
     const atomCount = spheres.length/7;
     const neighborCount = dna.neighbor_count();
@@ -57,6 +58,7 @@ export async function molecularRenderer(canvas, dna, spheres) {
             canvas.height = height;
         }
         gl.viewport(0,0,width,height);
+        if (!overlay) lens.begin();
         if (!overlay) gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         atoms.activate(view,width/height);
         gl.uniform1f(focalLength,focal);
@@ -90,6 +92,7 @@ export async function molecularRenderer(canvas, dna, spheres) {
             gl.uniform1i(firstAtom,segment[4]);
             draw();
         });
+        if (!overlay) lens.present();
     };
 }
 // Intersect the same spheres as the fragment shader, nearest visible surface first.

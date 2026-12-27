@@ -60,8 +60,11 @@ impl FlightCamera {
         use crate::cell_world::CELL_RADIUS as WORLD_RADIUS;
         let direction = self.orientation() * Vec3::new(axes.x, 0., -axes.z) + Vec3::Y * axes.y;
         // Accumulate sub-ulp travel when moving at atomic speeds far from the origin.
-        let delta =
-            self.pending_motion + direction.normalize_or_zero() * speed * seconds.clamp(0., 0.1);
+        let delta = self.pending_motion
+            + direction.normalize_or_zero()
+                * axes.length().min(1.)
+                * speed
+                * seconds.clamp(0., 0.1);
         let next = self.position + delta;
         self.pending_motion = delta - (next - self.position);
         self.position = next.clamp_length_max(6. * WORLD_RADIUS);
@@ -119,6 +122,15 @@ mod tests {
             camera.navigate_world(Vec3::Z, 1. / 60., 0.01);
         }
         assert!((camera.position.z - 28299.9).abs() < 0.002);
+    }
+    #[test]
+    fn analog_input_scales_world_speed_without_diagonal_boost() {
+        let mut camera = FlightCamera::default();
+        camera.navigate_world(Vec3::Z * 0.25, 0.1, 4.);
+        assert!((camera.position.z + 0.1).abs() < 1e-6);
+        let start = camera.position;
+        camera.navigate_world(Vec3::ONE, 0.1, 4.);
+        assert!((camera.position.distance(start) - 0.4).abs() < 1e-6);
     }
     #[test]
     fn diagonal_flight_preserves_speed() {

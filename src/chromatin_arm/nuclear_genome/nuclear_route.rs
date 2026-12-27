@@ -1,7 +1,7 @@
-//! A coarse, continuous route through the available nuclear volume.
+//! Independent continuous paths through connected chromosome territories.
 //! A spanning tree merges cycles on 2x2x2 tiles. Mirroring each adjacent
 //! cube makes the chosen face edges coincide without a diagonal jump.
-use super::{TILE_WIDTH, tile_center};
+use super::{TILE_WIDTH, territories, tile_center};
 use crate::{
     cell_world::NUCLEOLUS,
     morphology::{Boundary, Variation},
@@ -28,10 +28,13 @@ fn replace(edges: &mut [usize; 2], old: usize, new: usize) {
     edges[slot] = new;
 }
 
-pub(super) fn route(seed: u32) -> Vec<IVec3> {
+pub(super) fn routes(
+    seed: u32,
+    plans: &[Vec<usize>],
+    seeds: &[u32],
+) -> Result<Vec<Vec<IVec3>>, String> {
     let boundary = Boundary::new(seed, true);
-    let mut random = Variation(seed ^ 0x4ce6_5971);
-    let mut available = HashMap::new();
+
     let mut blocks = Vec::new();
     for z in -15..=15 {
         for y in -15..=15 {
@@ -40,17 +43,37 @@ pub(super) fn route(seed: u32) -> Vec<IVec3> {
                 // Leave clearance around the nucleolus and the DNA inspector.
                 if (0..8).all(|corner| {
                     let center = tile_center(tile(block, corner));
-                    let margin = TILE_WIDTH * 0.9 + 10.;
+                    let margin = TILE_WIDTH * 0.9 + 2. * super::CELL_OVERHANG;
                     boundary.contains(center, margin)
                         && center.distance(NUCLEOLUS) > 510. + margin
                         && center.length() > margin + 48.
                 }) {
-                    available.insert(block, blocks.len());
                     blocks.push(block);
                 }
             }
         }
     }
+    let demands: Vec<_> = plans.iter().map(|plan| plan.len().div_ceil(8)).collect();
+    let regions = territories::partition(seed, &blocks, &demands)?;
+    Ok(regions
+        .iter()
+        .enumerate()
+        .map(|(copy, region)| {
+            let mut path = route(seeds[copy], region, demands[copy]);
+            path.truncate(plans[copy].len());
+            path
+        })
+        .collect())
+}
+
+fn route(seed: u32, blocks: &[IVec3], required: usize) -> Vec<IVec3> {
+    let mut random = Variation(seed ^ 0x4ce6_5971);
+    let available: HashMap<_, _> = blocks
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, p)| (p, i))
+        .collect();
     let mut edges = vec![[0; 2]; blocks.len() * 8];
     for index in 0..blocks.len() {
         for (i, &corner) in CYCLE.iter().enumerate() {
@@ -62,7 +85,13 @@ pub(super) fn route(seed: u32) -> Vec<IVec3> {
     }
     let mut frontier = BinaryHeap::new();
     let mut visited = vec![false; blocks.len()];
-    let root = seed as usize % blocks.len();
+    // Leave surplus space at the irregular periphery of each territory.
+    let center = blocks.iter().map(|p| p.as_vec3()).sum::<glam::Vec3>() / blocks.len() as f32;
+    let radius = |i: usize| blocks[i].as_vec3().distance(center);
+    let root = (0..blocks.len())
+        .min_by(|&a, &b| radius(a).total_cmp(&radius(b)))
+        .unwrap();
+    let mut occupied = 0;
     frontier.push((0, root, root, 0));
     while let Some((_, index, parent, port)) = frontier.pop() {
         if visited[index] {
@@ -76,6 +105,10 @@ pub(super) fn route(seed: u32) -> Vec<IVec3> {
                 replace(&mut edges[index * 8 + u], index * 8 + v, parent * 8 + u);
             }
         }
+        occupied += 1;
+        if occupied == required {
+            break;
+        }
         let block = blocks[index];
         for axis in 0..3 {
             for side in 0..2 {
@@ -86,7 +119,7 @@ pub(super) fn route(seed: u32) -> Vec<IVec3> {
                 {
                     let face = (side ^ (block[axis] & 1)) as usize;
                     frontier.push((
-                        random.between(0., 16_777_216.) as u32,
+                        ((64. - radius(neighbor) + random.between(0., 2.5)) * 65536.) as u32,
                         neighbor,
                         index,
                         2 * axis + face,
@@ -106,5 +139,6 @@ pub(super) fn route(seed: u32) -> Vec<IVec3> {
             break;
         }
     }
+    assert_eq!(result.len(), required * 8);
     result
 }

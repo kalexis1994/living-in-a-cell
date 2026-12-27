@@ -48,7 +48,7 @@ void main(){
             if(d>fluidLimit || shadow>200.)break;
         }
     }
-    float glow=.48+.20*ray.y+.043*drift.y+.034*drift.x-.085*dot(plane,plane);
+    float glow=.48+(lamp.z>0.?0.:.20*ray.y)+.043*drift.y+.034*drift.x-.085*dot(plane,plane);
     vec3 water=mix(vec3(.025,.066,.113),vec3(.125,.31,.37),clamp(glow,0.,1.));
     water*=1.-.68*(1.-exp(-shadow*.024));
     vec2 thickness=texture(silhouette,uv+drift*vec2(.003/aspect,.003)).rg;
@@ -58,10 +58,10 @@ void main(){
     vec3 deepWater=water*(1.-.60*extinction);
     vec3 medium=deepWater+scatter;
     if(lamp.z>0.){
-        float alignment=focal/length(vec3(plane,1.35));
-        float beam=beamStrength(alignment);
-        float veil=lamp.z*(.18*alignment*alignment+.82*beam);
-        medium=deepWater*(.11+.57*veil)+scatter*(.12+.63*beam*lamp.z);
+        float beam=lamp.z*beamStrength(focal/length(vec3(plane,focal)));
+        // Unresolved local haze uses a representative path through the beam.
+        float haze=scatteredLight(lampHalfRangeNm);
+        medium=deepWater*(.035+.57*beam*haze)+scatter*(.012+.63*beam);
     }
     pixel=vec4(medium*transmission,1.);
 }

@@ -53,6 +53,7 @@ export function sphereBatch(gl, data) {
 export async function createRenderer(canvas, scenery, nucleusRadius) {
     const gl = canvas.getContext("webgl2", {antialias:false});
     if (!gl) throw Error(translate("WebGL2 unavailable. Check graphics acceleration."));
+    const lens = await cameraLens(gl);
     const spheres = await compileProgram(gl, "sphere");
     const envelope = await compileProgram(gl, "envelope");
     gl.useProgram(envelope.program);
@@ -69,6 +70,7 @@ export async function createRenderer(canvas, scenery, nucleusRadius) {
             canvas.width = width;
             canvas.height = height;
         }
+        lens.begin();
         gl.viewport(0,0,width,height);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         spheres.activate(view, width/height);
@@ -79,6 +81,7 @@ export async function createRenderer(canvas, scenery, nucleusRadius) {
         gl.enable(gl.BLEND);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         gl.disable(gl.BLEND);
+        lens.present();
     };
 }
 
@@ -107,3 +110,51 @@ export async function compileProgram(gl, name, vertex = name, vertexDefines="") 
 
 
 
+
+// The camera owns a single image after all scene layers have been combined.
+// The final pass never touches DOM overlays, picking or diagnostic buffers.
+export async function cameraLens(gl,{depth=true}={}){
+    const requested=new URLSearchParams(location.search).get("lens");
+    const strength=requested===null || !Number.isFinite(Number(requested))
+        ? 1 : Math.min(2,Math.max(0,Number(requested)));
+    if(!strength)return {begin(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);},present(){}};
+    const {program}=await compileProgram(gl,"camera_lens","liquid");
+    const frame=gl.createFramebuffer();
+    const image=gl.createTexture();
+    const depthBuffer=depth?gl.createRenderbuffer():null;
+    const imageUnit=15;
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program,"scene"),imageUnit);
+    gl.uniform1f(gl.getUniformLocation(program,"strength"),strength);
+    let width=0,height=0;
+    function begin(){
+        gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
+        if(width===gl.drawingBufferWidth && height===gl.drawingBufferHeight)return;
+        width=gl.drawingBufferWidth;
+        height=gl.drawingBufferHeight;
+        const previous=gl.getParameter(gl.ACTIVE_TEXTURE);
+        gl.activeTexture(gl.TEXTURE0+imageUnit);
+        gl.bindTexture(gl.TEXTURE_2D,image);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]){
+            gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+        }
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image,0);
+        if(depthBuffer){
+            gl.bindRenderbuffer(gl.RENDERBUFFER,depthBuffer);
+            gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,width,height);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depthBuffer);
+        }
+        gl.activeTexture(previous);
+    }
+    function present(){
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        if(depth)gl.disable(gl.DEPTH_TEST);
+        gl.useProgram(program);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        if(depth)gl.enable(gl.DEPTH_TEST);
+    }
+    return {begin,present};
+}

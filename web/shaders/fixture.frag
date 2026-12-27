@@ -73,6 +73,7 @@ void main(){
     vec3 lit=tint*(.45+.64*max(0.,dot(normal,light)))+brilliance*.36+rim*vec3(.24,.32,.38);
     // Increase optical density gradually after the clear foreground.
     float transmission=detailTransmission(depth,horizon)*lightThroughFluid(depth);
+    lit=scatterColor(lit,depth)*incidentLight(depth);
     if(selected==atomKey)lit=vec3(1.,.88,.22);
     pixel=vec4(mix(vec3(.04,.071,.113),lit,transmission),1.);
 }

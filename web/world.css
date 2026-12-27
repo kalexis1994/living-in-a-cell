@@ -90,7 +90,7 @@ body:has(#endosomePanel:not([hidden])) #region{background:#0c1826ce;border:1px s
 
 #foldVisits{display:grid;grid-template-columns:auto auto;gap:6px;margin:12px 0}
 #foldVisits button{padding:8px 10px;font-size:12px;border-radius:9px}
-#foldVisits button:last-child{grid-column:1/-1}
+#foldVisits button:last-child{color:#93e9d7}
 #worldInfo:has(#genomePanel:not([hidden])){top:13%;max-height:72vh;overflow:auto;pointer-events:auto;scrollbar-width:thin}
 
 #worldInfo:has(#genomePanel:not([hidden])) h1{font-size:clamp(26px,2.4vw,35px);max-width:none}

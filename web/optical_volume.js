@@ -2,10 +2,11 @@ import {compileProgram,visibilityRange} from "./renderer.js";
 
 // The same camera-space pass handles instanced molecular coordinates and
 // streaming density fields. Grid dimensions are in voxels, distances in nm.
-export async function opticalVolumes(gl){
+export async function opticalVolumes(gl,lamp){
     const shader=await compileProgram(gl,"optical_volume","liquid");
     const slot=name=>gl.getUniformLocation(shader.program,name);
     const eye=slot("eye"),axes=slot("worldToLocal"),lens=slot("focal");
+    const cascadeScale=slot("cascadeScale");
     const palette=slot("palette"),voxel=slot("voxelSize"),near=slot("nearDistance");
     const far=slot("maxDistance"),density=slot("densityScale"),channels=slot("channels");
     const layout=gl.createVertexArray(),target=gl.createFramebuffer(),texture=gl.createTexture();
@@ -13,6 +14,7 @@ export async function opticalVolumes(gl){
     const sources=[];
     gl.useProgram(shader.program);
     gl.uniform1i(slot("populations"),11);
+    gl.uniform1f(slot("lampPower"),lamp[2]);
     function add(options){
         const field={...options,grid:gl.createTexture(),ready:false};
         sources.push(field);
@@ -23,9 +25,9 @@ export async function opticalVolumes(gl){
             if(!field.ready)return;
             gl.activeTexture(gl.TEXTURE11);
             gl.bindTexture(gl.TEXTURE_3D,field.grid);
-            const single=field.channels===1;
-            gl.texImage3D(gl.TEXTURE_3D,0,single?gl.R8:gl.RGBA8,...field.size,0,
-                single?gl.RED:gl.RGBA,gl.UNSIGNED_BYTE,data);
+            const formats={1:[gl.R8,gl.RED],2:[gl.RG8,gl.RG],4:[gl.RGBA8,gl.RGBA]};
+            const [storage,format]=formats[field.channels];
+            gl.texImage3D(gl.TEXTURE_3D,0,storage,...field.size,0,format,gl.UNSIGNED_BYTE,data);
             // Each cascade averages the same populations in world space.
             gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAX_LEVEL,2);
             gl.generateMipmap(gl.TEXTURE_3D);
@@ -80,9 +82,10 @@ export async function opticalVolumes(gl){
         gl.activeTexture(gl.TEXTURE11);
         for(const {field,frames,i} of instances){
             gl.bindTexture(gl.TEXTURE_3D,field.grid);
-            gl.uniform4fv(channels,field.channels===1?[1,0,0,0]:[1,1,1,1]);
+            gl.uniform4fv(channels,[1,Number(field.channels>=2),Number(field.channels===4),Number(field.channels===4)]);
             gl.uniformMatrix4x3fv(palette,false,field.palette);
             gl.uniform1f(voxel,field.voxel);
+            gl.uniform1f(cascadeScale,field.cascadeScale??1);
             gl.uniform1f(near,field.near);
             gl.uniform1f(far,field.far);
             gl.uniform1f(density,field.density);

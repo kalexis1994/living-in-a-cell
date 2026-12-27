@@ -14,10 +14,10 @@ void main(){
         pixel=vec4(0.,membraneScatter(d,facing),0.,(.64-.24*facing)*shadowWeight(d));
         return;
     }
-    float light=.22+.65*abs(dot(normal,normalize(vec3(.3,.62,.8))));
+    float light=.22+.65*facing;
     float transmission=shadowWeight(d);
     float beam=beamStrength(-point.z/d);
-    vec3 diffuse=scatterColor(regionTint,d)*light*(.07+.65*beam*lightThroughFluid(d))*transmission;
+    vec3 diffuse=scatterColor(regionTint,d)*light*(.006+.65*beam*scatteredLight(d))*transmission;
     pixel=vec4(diffuse,transmission*.64);
     gl_FragDepth=log2(1.-point.z)/17.;
 }

@@ -1,7 +1,9 @@
-import {compileProgram} from "./renderer.js";
+import {fluidTransport} from "./fluid_transport.js";
+import {cameraLens,compileProgram} from "./renderer.js";
 
 export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin:[.2,.5,.5],voxel:16}){
     // Keep the DNA inspector's integer and floating point textures on units 0 and 1.
+    const lens=await cameraLens(gl,{depth:false});
     const waterUnit=7,geometryUnit=8;
     const mist=await compileProgram(gl,"liquid");
     const composite=await compileProgram(gl,"liquid_composite","liquid");
@@ -28,7 +30,7 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
     function layer(depth){
         const target=gl.createFramebuffer();
         const texture=gl.createTexture();
-        const buffer=depth?gl.createRenderbuffer():null;
+        const depthTexture=depth?gl.createTexture():null;
         function resize(width,height){
             gl.activeTexture(gl.TEXTURE7);
             gl.bindFramebuffer(gl.FRAMEBUFFER,target);
@@ -38,21 +40,29 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
             gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
             if(depth){
-                gl.bindRenderbuffer(gl.RENDERBUFFER,buffer);
-                gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,width,height);
-                gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,buffer);
+                gl.bindTexture(gl.TEXTURE_2D,depthTexture);
+                gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+                gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,width,height,0,
+                    gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depthTexture,0);
             }
             gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         }
-        return {resize,target,texture};
+        return {resize,target,texture,depthTexture};
     }
     const background=layer(false),nearby=layer(true),silhouette=layer(false);
+    // In the cell, project the local chain in front of the distant volume.
+    const foreground=volume.separateFiber?layer(false):null;
+    let hasFiber=false;
     let w,h;
     function resize(width,height){
         w=Math.ceil(width/6);h=Math.ceil(height/6);
         background.resize(w,h);
         silhouette.resize(w,h);
+        foreground?.resize(w*2,h*2);
         nearby.resize(width,height);
+        transport?.resize(width,height);
         gl.activeTexture(gl.TEXTURE0);
     }
     const location=(shader,name)=>gl.getUniformLocation(shader.program,name);
@@ -61,14 +71,41 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
     gl.uniform1f(location(mist,"voxelSize"),volume.voxel);
     const mistLens=location(mist,"focal"),fiberLens=location(fiber,"focal");
     const densitySlot=location(mist,"density"),isolatedSlot=location(mist,"isolated");
-    const waterSlot=location(composite,"water"),nearSlot=location(composite,"nearby");
     let volumeImage=null;
-    const imageSlot=location(composite,"volumeImage"),volumeSlot=location(composite,"hasVolumeImage");
-    const emptySlot=location(composite,"emptyView");
+    function configureLayers(shader){
+        const emptySlot=location(shader,"emptyView");
+        const volumeSlot=location(shader,"hasVolumeImage");
+        const fiberSlot=location(shader,"hasFiber");
+        gl.useProgram(shader.program);
+        gl.uniform1i(location(shader,"water"),waterUnit);
+        gl.uniform1i(location(shader,"nearby"),geometryUnit);
+        gl.uniform1i(location(shader,"fiberImage"),3);
+        gl.uniform1i(location(shader,"volumeImage"),12);
+        return empty=>{
+            gl.uniform1i(emptySlot,empty);
+            gl.uniform1i(volumeSlot,!!volumeImage);
+            gl.uniform1i(fiberSlot,hasFiber);
+        };
+    }
+    const transport=new URLSearchParams(window.location.search).get("transport")==="off"
+        ? null : await fluidTransport(gl,layer,configureLayers);
+    const configureComposite=configureLayers(composite);
+    const useTransport=location(composite,"useTransport");
+    gl.uniform1i(location(composite,"transport"),transport?.unit??waterUnit);
+    const compositeLens=location(composite,"focal");
+    // Read the receiver depth directly and filter blocker comparisons on the same texture.
+    const contactSampler=gl.createSampler();
+    gl.samplerParameteri(contactSampler,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+    gl.samplerParameteri(contactSampler,gl.TEXTURE_COMPARE_FUNC,gl.GREATER);
+    gl.samplerParameteri(contactSampler,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.samplerParameteri(contactSampler,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.uniform1i(location(composite,"sceneDepth"),13);
+    gl.uniform1i(location(composite,"blockerDepth"),2);
     const drift=location(mist,"time"),flow=location(composite,"time");
     const silhouetteSlot=location(mist,"silhouette");
     const radiusSlot=location(fiber,"horizon"),atomRadiusSlot=location(fiber,"atomHorizon");
 
+    const fiberPass=location(fiber,"foregroundFiber");
     const lipidSlot=location(fiber,"lipidDensity");
     // Project molecular sites into the same optical thickness buffer.
     function updateFiber(view,samples,focal=1.35,drawSilhouettes,membranes=[],projection=null){
@@ -90,12 +127,23 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
             gl.uniform1f(radiusSlot,horizon);
             gl.uniform1f(atomRadiusSlot,atomHorizon);
             gl.uniform1i(lipidSlot,lipidDensity);
+            gl.uniform1i(fiberPass,hasFiber && !lipidDensity);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,sites.length/4);
             gl.bindVertexArray(null);
             gl.disable(gl.BLEND);
             gl.enable(gl.DEPTH_TEST);
         }
+        hasFiber=!!foreground && samples.length>0;
+        if(hasFiber){
+            gl.bindFramebuffer(gl.FRAMEBUFFER,foreground.target);
+            gl.viewport(0,0,w*2,h*2);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+        }
         accumulate(samples,source.density_horizon(),source.fog_horizon(),false);
+        if(hasFiber){
+            gl.bindFramebuffer(gl.FRAMEBUFFER,silhouette.target);
+            gl.viewport(0,0,w,h);
+        }
 
         for(const membrane of membranes)accumulate(membrane.density_samples(),membrane.density_horizon(),membrane.atom_horizon(),true);
         if(drawSilhouettes){
@@ -129,23 +177,32 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
         gl.uniform1f(mistLens,focal);
         gl.uniform3fv(lampSlot,lamp);
         gl.drawArrays(gl.TRIANGLES,0,3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-        gl.viewport(0,0,width,height);
-        composite.activate(view,width/height);
-        gl.uniform1i(waterSlot,waterUnit);
-        gl.uniform1i(nearSlot,geometryUnit);
-        gl.uniform1i(emptySlot,empty);
-        gl.uniform1i(volumeSlot,!!volumeImage);
-        gl.uniform1i(imageSlot,12);
+        gl.bindTexture(gl.TEXTURE_2D,hasFiber?foreground.texture:silhouette.texture);
         gl.activeTexture(gl.TEXTURE12);
         gl.bindTexture(gl.TEXTURE_2D,volumeImage??background.texture);
-        gl.uniform1f(flow,time);
         gl.activeTexture(gl.TEXTURE0+geometryUnit);
         gl.bindTexture(gl.TEXTURE_2D,nearby.texture);
         gl.activeTexture(gl.TEXTURE0+waterUnit);
         gl.bindTexture(gl.TEXTURE_2D,background.texture);
         gl.activeTexture(gl.TEXTURE0);
+        const illuminated=!!transport && lamp[2]>0;
+        if(illuminated)transport.render(view,focal,empty,nearby.depthTexture);
+        gl.activeTexture(gl.TEXTURE13);
+        gl.bindTexture(gl.TEXTURE_2D,nearby.depthTexture);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D,nearby.depthTexture);
+        gl.bindSampler(2,contactSampler);
+        gl.activeTexture(gl.TEXTURE0);
+        lens.begin();
+        gl.viewport(0,0,width,height);
+        composite.activate(view,width/height);
+        configureComposite(empty);
+        gl.uniform1f(compositeLens,focal);
+        gl.uniform1i(useTransport,illuminated);
+        gl.uniform1f(flow,time);
         gl.drawArrays(gl.TRIANGLES,0,3);
+        gl.bindSampler(2,null);
+        lens.present();
         gl.bindVertexArray(null);
         gl.enable(gl.DEPTH_TEST);
     }

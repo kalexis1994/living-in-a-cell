@@ -22,7 +22,8 @@ pub(super) struct Motor {
     feed_nm_per_second: f32,
     stall_load: f32,
     pub loading_seconds: f32,
-    holding_seconds: f32,
+    pub departure_seconds: f32,
+    pub holding_seconds: f32,
     pub gate_half_width_nm: f32,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,6 +32,9 @@ pub(super) enum Phase {
     Extruding,
     Holding,
     Relaxing,
+    Departing,
+    Recovering,
+    Waiting,
 }
 
 pub(super) struct Response {
@@ -44,7 +48,7 @@ pub(super) struct Response {
     pub limit: f32,
     pub age: f32,
     pub phase: Phase,
-    accumulated: f64,
+    pub cycles: u64,
     release_rate: f32,
 }
 impl Response {
@@ -74,8 +78,8 @@ impl Response {
             feed: 0.,
             limit,
             age: 0.,
-            phase: Phase::Loading,
-            accumulated: 0.,
+            phase: Phase::Recovering,
+            cycles: 0,
             release_rate,
         }
     }
@@ -97,54 +101,44 @@ impl Response {
     pub fn extension(&self) -> f32 {
         self.strand.at(self.middle).x.clamp(0., self.limit)
     }
-    fn enter(&mut self, phase: Phase) {
+    pub fn enter(&mut self, phase: Phase) {
         self.phase = phase;
         self.age = 0.;
     }
-    pub fn step(&mut self, seconds: f32, viscosity: f32) {
-        const DT: f32 = 1. / 120.;
-        self.accumulated += seconds as f64;
-        while self.accumulated + 1e-9 >= DT as f64 {
-            self.accumulated -= DT as f64;
-            self.age += DT;
-            match self.phase {
-                Phase::Loading => {
-                    if self.age >= self.motor.loading_seconds {
-                        self.enter(Phase::Extruding);
-                    }
-                }
-                Phase::Extruding => {
-                    let speed = self.motor.feed_nm_per_second * (1. - self.load()).max(0.);
-                    self.feed = (self.feed + DT * speed).min(self.limit);
-                    if self.feed >= self.limit {
-                        self.enter(Phase::Holding);
-                    }
-                }
-                Phase::Holding => {
-                    if self.age >= self.motor.holding_seconds {
-                        self.enter(Phase::Relaxing);
-                    }
-                }
-                Phase::Relaxing => {
-                    self.feed *= (-DT * self.release_rate / viscosity).exp();
-                    if self.feed < 0.01 && self.extension() < 0.02 && self.load() < 0.01 {
-                        self.feed = 0.;
-                        self.enter(Phase::Loading);
-                    }
+    pub fn step(&mut self, viscosity: f32) {
+        const DT: f32 = crate::simulation_clock::STEP_SECONDS;
+        self.age += DT;
+        match self.phase {
+            Phase::Extruding => {
+                let speed = self.motor.feed_nm_per_second * (1. - self.load()).max(0.);
+                self.feed = (self.feed + DT * speed).min(self.limit);
+                if self.feed >= self.limit {
+                    self.enter(Phase::Holding);
                 }
             }
-            let impulses = self.strand.advance(DT, [Vec3::X * self.feed; 2], viscosity);
-            // Resolve the two signed reactions in the local frame of each contact.
-            let reactions = [impulses.start.x / DT, impulses.end.x / DT];
-            for (contact, reaction) in self.contacts.iter_mut().zip(reactions) {
-                contact.advance(
-                    &self.motor.contact,
-                    -Vec3::Y * reaction,
-                    self.noise.direction(),
-                    DT,
-                    viscosity,
-                );
+            Phase::Loading | Phase::Holding => {}
+            Phase::Waiting | Phase::Recovering | Phase::Departing => return,
+            Phase::Relaxing => {
+                self.feed *= (-DT * self.release_rate / viscosity).exp();
+                if self.feed < 0.01 && self.extension() < 0.02 && self.load() < 0.01 {
+                    self.feed = 0.;
+                    self.strand.clear_motion();
+                    self.enter(Phase::Departing);
+                    return;
+                }
             }
+        }
+        let impulses = self.strand.advance(DT, [Vec3::X * self.feed; 2], viscosity);
+        // Resolve the two signed reactions in the local frame of each contact.
+        let reactions = [impulses.start.x / DT, impulses.end.x / DT];
+        for (contact, reaction) in self.contacts.iter_mut().zip(reactions) {
+            contact.advance(
+                &self.motor.contact,
+                -Vec3::Y * reaction,
+                self.noise.direction(),
+                DT,
+                viscosity,
+            );
         }
     }
 }
@@ -166,9 +160,15 @@ mod tests {
             [18., 47.],
             1,
         );
-        response.step(0.5, 1.);
+        response.enter(Phase::Loading);
+        for _ in 0..60 {
+            response.step(1.);
+        }
         assert_eq!(response.contacts[0].offset, Vec3::ZERO);
-        response.step(1.5, 1.);
+        response.enter(Phase::Extruding);
+        for _ in 0..180 {
+            response.step(1.);
+        }
         let [left, right] = response.contacts.each_ref().map(|contact| contact.offset.y);
         assert!(left.abs() > 0.01 && right.abs() > 0.01);
         assert!((left - right).abs() > 0.001);

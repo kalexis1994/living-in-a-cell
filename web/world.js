@@ -1,7 +1,8 @@
+import {touchControls} from "./touch_controls.js";
 import {endosomeControls} from "./endosome_controls.js";
 import {worldSeed as seed,withWorldSeed} from "./world_seed.js";
 import {translate, locale} from "./localization.js";
-import initialize,{Explorer,NuclearGenome} from "./pkg/living_in_a_cell.js";
+import initialize,{Explorer,NuclearGenome,SimulationClock} from "./pkg/living_in_a_cell.js";
 import {createWorldRenderer} from "./world_renderer.js";
 
 const find=selector=>document.querySelector(selector);
@@ -20,6 +21,7 @@ async function start(){
     await initialize();
     const canvas=find("canvas");
     const camera=new Explorer();
+    const clock=new SimulationClock();
     const reference=new URLSearchParams(window.location.search).has("reference");
 
     find("#variant").onclick=()=>{
@@ -64,7 +66,7 @@ async function start(){
         measured=enabled && useMeasured;
         renderer?.showMeasured(measured);
         find("#variant").textContent=translate(measured?"Change molecular seed":"Another cell");
-        surface.textContent=translate(comparing?"Front view · R":"Approach membrane");
+        surface.textContent=translate(comparing?(touch.enabled?"Front view":"Front view · R"):"Approach membrane");
         find("#comparePatch").hidden=!comparing;
         find("#openPatch").hidden=comparing;
         find("#patchCredit").hidden=!measured;
@@ -123,9 +125,10 @@ async function start(){
     };
     const hint=find("#hint");
     const held=new Set();
-    const boosting=()=>held.has("ShiftLeft")||held.has("ShiftRight");
     let view,inspector,loading;
     let dirty=true;
+    const touch=touchControls(canvas,camera,()=>dirty=true);
+    const boosting=()=>touch.boosting || held.has("ShiftLeft")||held.has("ShiftRight");
     const visibility=find("#visibilityRange");
     find("#visibilityControl").hidden=reference;
     visibility.oninput=()=>{
@@ -156,6 +159,7 @@ async function start(){
     let previousPlace="cell";
 
     const speed=find("#speed");
+    const clockFormat=new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1});
     const units=new Intl.NumberFormat(locale,{maximumSignificantDigits:3});
     function lengthLabel(nm){
         if(nm>=1000)return units.format(nm/1000)+" µm";
@@ -182,7 +186,8 @@ async function start(){
     function showInspection(enabled){
         inspecting=enabled;
         for(const id of ["#inspection","#tools","#back"]) find(id).hidden=!enabled;
-        for(const id of ["#worldInfo","#places"]) find(id).hidden=enabled;
+        find("#worldInfo").hidden=enabled;
+        find("#places").hidden=enabled && !touch.enabled;
         instructions=enabled?translate("Click to capture mouse · Aim and click to identify an atom"):
             translate("Wheel for speed · F to fly");
         if(!document.pointerLockElement) hint.textContent=instructions;
@@ -215,6 +220,7 @@ async function start(){
                 camera.automatic_speed();
             }else if(id==="genome"){
                 if(fold===undefined)genome.visit_copy(camera,Number(copyMenu.value));
+                else if(fold===5)genome.visit_territory(camera,Number(copyMenu.value));
                 else if(fold===4)genome.visit_assembly(camera);
                 else if(fold===3)genome.visit_loop(camera,Number(copyMenu.value));
                 else genome.visit_fold(camera,Number(copyMenu.value),fold);
@@ -242,17 +248,19 @@ async function start(){
         if(reference){window.location.href=withWorldSeed("./");return;}
         inspector.leave();
         showInspection(false);
-        find("#worldInfo").hidden=true;
+        find("#worldInfo").hidden=!touch.enabled;
     };
     find("#pause").hidden=reference;
     find("#pause").onclick=()=>{
         paused=!paused;
+        clock.set_paused(paused);
+        previous=performance.now();
         find("#pause").textContent=paused?translate("▷ Resume"):translate("Ⅱ Pause");
         dirty=true;
     };
     window.onresize=()=>dirty=true;
     const initial=location.hash.slice(1);
-    const initialFold=["open","compact","transition","loop","assembly"].indexOf(new URLSearchParams(location.search).get("fold"));
+    const initialFold=["open","compact","transition","loop","assembly","territory"].indexOf(new URLSearchParams(location.search).get("fold"));
     const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","endosomes"].includes(initial)?initial:"cell");
     await visit(destination,initialFold>=0?initialFold:undefined);
     if(!reference && initial==="envelope")await approachEnvelope("outer");
@@ -265,6 +273,7 @@ async function start(){
     if(!reference && ["hela","membrane"].includes(initial))approachPatch(initial==="hela");
 
     async function fly(){
+        if(touch.enabled)return;
         
         
         try { await canvas.requestPointerLock(); }
@@ -280,6 +289,7 @@ async function start(){
         held.clear();dirty=true;
     };
     window.onkeydown = event=>{
+        if(event.code==="Escape" && touch.enabled)touch.close();
         if(event.code==="Escape" && document.pointerLockElement===canvas){
             document.exitPointerLock();
             return;
@@ -310,6 +320,7 @@ async function start(){
     };
     window.onblur = ()=>{held.clear();dirty=true;};
     canvas.onclick=()=>{
+        if(touch.enabled)return;
         if(document.pointerLockElement!==canvas){fly();return;}
         if(!measured && !exploringEndosomes() && inspector && camera.distance()<200 && inspector.pick(view,innerWidth/2,innerHeight/2))showInspection(true);
     };
@@ -336,17 +347,30 @@ async function start(){
 
 
     let previous=performance.now(),lastFluidFrame=0;
+    document.addEventListener("visibilitychange",()=>{
+        previous=performance.now();
+        held.clear();
+        dirty=true;
+    });
     function frame(now){
-        const seconds=Math.max(0,Math.min(0.06,(now-previous)/1000));
-        previous=now;
-        const axes=[axis("KeyD","KeyA"),axis("KeyE","KeyQ"),axis("KeyW","KeyS")];
+        const elapsed=document.hidden?0:Math.max(0,(now-previous)/1000);
+        const seconds=Math.min(.06,elapsed);
+        previous=Math.max(previous,now);
+        if(genome && !paused && !document.hidden){
+            const deadline=performance.now()+2;
+            let pending=genome.advance_processes(clock,elapsed);
+            while(pending && performance.now()<deadline)pending=genome.advance_processes(clock,0);
+            time=8+clock.seconds();
+        }
+        const [right,up,forward]=touch.axes;
+        const axes=[axis("KeyD","KeyA")+right,axis("KeyE","KeyQ")+up,axis("KeyW","KeyS")+forward];
         if(axes.some(Boolean)){
             dirty=true;
             
-            if(!inspecting) find("#worldInfo").hidden=true;
+            if(!inspecting && !touch.enabled) find("#worldInfo").hidden=true;
             camera.move_camera(...axes,seconds,boosting());
         }
-        if(!paused)time+=seconds;
+
         // Load while the fragment still subtends only a few pixels.
         if(!measured && !exploringEndosomes() && !inspector && !loading && camera.distance()<15000)loadInspector().catch(reportError);
         if(inspector && inspector.update(paused?0:seconds,inspecting))dirty=true;
@@ -367,8 +391,13 @@ async function start(){
             }
             find("#loopPanel").hidden=!renderer?.looping;
             if(renderer?.looping){
-                const [phase,progress,span,load]=genome.loop_status();
-                find("#loopPhase").textContent=translate(["Loading cohesin","Extruding","Holding","Relaxing"][phase]);
+                const [phase,progress,span,load,cycles,molecule,free,capacity,waiting]=genome.loop_status();
+                find("#loopCycle").textContent=String(1+cycles);
+                find("#cellTime").textContent=clockFormat.format(clock.seconds())+" s";
+                find("#loopPhase").textContent=translate(["Loading cohesin","Extruding","Holding","Relaxing","Detaching","Recovering","Awaiting cohesin"][phase]);
+                find("#loopMolecule").textContent=molecule ? "#"+molecule : "—";
+                find("#loopFree").textContent=free+" / "+capacity;
+                find("#loopWaiting").textContent=String(waiting);
                 find("#loopLoad").textContent=Math.round(load*100)+"%";
                 find("#loopProgress").value=progress;
                 find("#loopSpan").textContent=lengthLabel(span);

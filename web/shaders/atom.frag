@@ -27,7 +27,7 @@ void main(){
     vec3 point=distanceToEye*ray;
     gl_FragDepth=log2(1.-point.z)/17.;
     vec3 normal=(point-center)/radius;
-    vec3 light=normalize(vec3(-0.5,0.8,0.65));
+    vec3 light=inFluid?normalize(cameraLampPosition-point):normalize(vec3(-0.5,0.8,0.65));
     vec3 modelPoint=transpose(mat3(view))*(point-view[3].xyz);
     vec3 modelNormal=transpose(mat3(view))*normal;
     float occlusion=0.;
@@ -50,6 +50,7 @@ void main(){
     vec3 illumination=color*(0.46+0.66*diffuse)+vec3(0.32)*highlight;
     illumination+=vec3(0.32,0.46,0.64)*edge;
     if(atom==selected) illumination=mix(illumination,vec3(1.,0.84,0.32),0.46+0.54*edge);
+    if(inFluid)illumination=scatterColor(illumination,distanceToEye)*incidentLight(distanceToEye)*beamStrength(-ray.z);
     float transmission=inFluid?detailTransmission(distanceToEye,28.):1.;
     pixel=vec4(illumination*visibility*transmission,transmission);
 }

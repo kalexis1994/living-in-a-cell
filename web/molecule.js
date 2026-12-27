@@ -23,7 +23,7 @@ export async function createDnaInspector(canvas,camera,focal,reference){
         find("#measure").textContent = "5′–CGCGAATTCGCG–3′";
         find("#limitation").hidden=true;
         find("#motion").hidden = true;
-        find("#overview").hidden = true;
+        find("#dnaOverview").hidden = true;
     } else dna = DnaStructure.extended();
     const site = find("#site");
     let cursor = Number(site.value);
@@ -61,7 +61,7 @@ export async function createDnaInspector(canvas,camera,focal,reference){
         find("#pair").textContent = translate("Pair ")+(current()+1);
         site.value = current()+1;
     }
-    find("#overview").onclick = ()=>{
+    find("#dnaOverview").onclick = ()=>{
         
         select(-1);
         camera.frame_dna(Math.max(20,20*focal()*innerHeight/innerWidth),false);

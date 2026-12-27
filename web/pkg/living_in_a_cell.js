@@ -955,6 +955,16 @@ export class NuclearGenome {
         wasm.__wbg_nucleargenome_free(ptr, 0);
     }
     /**
+     * @param {SimulationClock} clock
+     * @param {number} elapsed
+     * @returns {boolean}
+     */
+    advance_processes(clock, elapsed) {
+        _assertClass(clock, SimulationClock);
+        const ret = wasm.nucleargenome_advance_processes(this.__wbg_ptr, clock.__wbg_ptr, elapsed);
+        return ret !== 0;
+    }
+    /**
      * @param {Explorer} world
      * @param {number} time
      * @param {number} seconds
@@ -1133,6 +1143,15 @@ export class NuclearGenome {
         return ret >>> 0;
     }
     /**
+     * @param {Explorer} world
+     * @returns {boolean}
+     */
+    sample_loops(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.nucleargenome_sample_loops(this.__wbg_ptr, world.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @param {boolean} enabled
      */
     set_continuous_surface(enabled) {
@@ -1193,16 +1212,6 @@ export class NuclearGenome {
     }
     /**
      * @param {Explorer} world
-     * @param {number} seconds
-     * @returns {boolean}
-     */
-    update_loop(world, seconds) {
-        _assertClass(world, Explorer);
-        const ret = wasm.nucleargenome_update_loop(this.__wbg_ptr, world.__wbg_ptr, seconds);
-        return ret !== 0;
-    }
-    /**
-     * @param {Explorer} world
      */
     visit_assembly(world) {
         _assertClass(world, Explorer);
@@ -1232,6 +1241,14 @@ export class NuclearGenome {
     visit_loop(world, copy) {
         _assertClass(world, Explorer);
         wasm.nucleargenome_visit_loop(this.__wbg_ptr, world.__wbg_ptr, copy);
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} copy
+     */
+    visit_territory(world, copy) {
+        _assertClass(world, Explorer);
+        wasm.nucleargenome_visit_territory(this.__wbg_ptr, world.__wbg_ptr, copy);
     }
     /**
      * @returns {number}
@@ -1845,6 +1862,46 @@ export class ProceduralGrid {
 }
 if (Symbol.dispose) ProceduralGrid.prototype[Symbol.dispose] = ProceduralGrid.prototype.free;
 
+export class SimulationClock {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SimulationClockFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_simulationclock_free(ptr, 0);
+    }
+    constructor() {
+        const ret = wasm.simulationclock_new();
+        this.__wbg_ptr = ret;
+        SimulationClockFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @returns {number}
+     */
+    pending_seconds() {
+        const ret = wasm.simulationclock_pending_seconds(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    seconds() {
+        const ret = wasm.simulationclock_seconds(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @param {boolean} paused
+     */
+    set_paused(paused) {
+        wasm.simulationclock_set_paused(this.__wbg_ptr, paused);
+    }
+}
+if (Symbol.dispose) SimulationClock.prototype[Symbol.dispose] = SimulationClock.prototype.free;
+
 export class WorldScenery {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -1979,6 +2036,9 @@ const PlasmaMembraneFinalization = (typeof FinalizationRegistry === 'undefined')
 const ProceduralGridFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_proceduralgrid_free(ptr, 1));
+const SimulationClockFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_simulationclock_free(ptr, 1));
 const WorldSceneryFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_worldscenery_free(ptr, 1));

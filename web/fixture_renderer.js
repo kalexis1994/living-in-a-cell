@@ -1,5 +1,5 @@
 import {translate} from "./localization.js";
-import {compileProgram} from "./renderer.js";
+import {cameraLens,compileProgram} from "./renderer.js";
 import {molecularRenderer} from "./molecular_field_renderer.js";
 
 export async function fixtureRenderer(canvas,template) {
@@ -7,6 +7,7 @@ export async function fixtureRenderer(canvas,template) {
     if (!gl) throw Error(translate("The lab requires WebGL2"));
     const shader=await compileProgram(gl,"fixture");
     gl.useProgram(shader.program);
+    const optics=await cameraLens(gl);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.DITHER);
     const uniform=name=>gl.getUniformLocation(shader.program,name);
@@ -146,7 +147,9 @@ export async function fixtureRenderer(canvas,template) {
         }
         const query=timer && pending.length<12?gl.createQuery():null;
         if(query)gl.beginQuery(timer.TIME_ELAPSED_EXT,query);
+        optics.begin();
         render(0,canvas.width,canvas.height);
+        optics.present();
         if(query){
             gl.endQuery(timer.TIME_ELAPSED_EXT);
             pending.push({query,record});
