@@ -1,7 +1,22 @@
 //! Illustrative folded path, not an inferred chromosome conformation.
+mod atomic_motion;
+mod breathing;
+mod linker_path;
+mod nuclear_genome;
+mod territory;
+mod thermal_motion;
+mod world_seed;
+use territory::FiberBatch;
+use world_seed::WorldSeed;
+mod wrapped_dna;
 use crate::{Explorer, morphology::Variation};
+use atomic_motion::AtomicMotion;
 use glam::{Quat, Vec3, vec3};
+use linker_path::{LinkerPaths, MAX_PAIRS};
+use thermal_motion::ThermalMotion;
 use wasm_bindgen::prelude::*;
+
+const EXPOSED_COUNT: usize = 132;
 
 struct Core {
     center: Vec3,
@@ -12,20 +27,58 @@ struct Core {
 #[wasm_bindgen]
 pub struct ChromatinArm {
     cores: Vec<Core>,
+    centromere: usize,
+    seed: WorldSeed,
+    motion: ThermalMotion,
+    atomic: AtomicMotion,
     atoms: Vec<f32>,
     core_radius: f32,
     core_blocks: Vec<AtomBlock>,
-    linker_blocks: Vec<AtomBlock>,
-    linker_ends: Vec<usize>,
+    linkers: LinkerPaths,
     labels: Vec<String>,
     focus: usize,
 }
 
-fn sphere(rows: &mut Vec<f32>, point: Vec3, radius: f32, color: Vec3) {
+// The second texel carries identity, independent of the display palette.
+// Chain slots 0..9 follow 1KX5 A..J. Generated DNA A/B has its own namespace.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum Molecule {
+    Dna,
+    H2A,
+    H2B,
+    H3,
+    H4,
+}
+
+impl Molecule {
+    fn from_reference(chain: &str) -> Result<Self, String> {
+        match chain {
+            "I" | "J" => Ok(Self::Dna),
+            "A" | "E" => Ok(Self::H3),
+            "B" | "F" => Ok(Self::H4),
+            "C" | "G" => Ok(Self::H2A),
+            "D" | "H" => Ok(Self::H2B),
+            _ => Err(format!("Unknown 1KX5 chain: {chain}")),
+        }
+    }
+}
+fn sphere(
+    rows: &mut Vec<f32>,
+    point: Vec3,
+    radius: f32,
+    atomic_number: u8,
+    molecule: Molecule,
+    chain: u8,
+) {
     rows.extend(point.to_array());
-    rows.push(radius);
-    rows.extend(color.to_array());
-    rows.push(0.);
+    rows.extend([
+        radius,
+        atomic_number as f32,
+        molecule as u8 as f32,
+        chain as f32,
+        0.,
+    ]);
 }
 
 fn folded_path(seed: u32) -> Vec<Vec3> {
@@ -60,74 +113,103 @@ fn folded_path(seed: u32) -> Vec<Vec3> {
     points
 }
 
+struct ReferenceCore {
+    atoms: Vec<f32>,
+    labels: Vec<String>,
+    path: Vec<Vec3>,
+}
+
+fn reference_core(pdb: &str) -> Result<ReferenceCore, String> {
+    let mut atoms = Vec::new();
+    let mut labels = Vec::new();
+    let mut sugars = [Vec::new(), Vec::new()];
+    let mut dna_center = Vec3::ZERO;
+    let mut dna_atoms = 0;
+    for line in pdb
+        .lines()
+        .filter(|l| l.starts_with("ATOM  ") && l.len() >= 78 && l.is_ascii())
+    {
+        let coordinate = |i: usize| {
+            line[i..i + 8]
+                .trim()
+                .parse::<f32>()
+                .map_err(|_| "Invalid coordinate")
+        };
+        let point = vec3(coordinate(30)?, coordinate(38)?, coordinate(46)?) * 0.1;
+        let chain = &line[21..22];
+        let dna = matches!(chain, "I" | "J");
+        if dna {
+            dna_center += point;
+            dna_atoms += 1;
+            if line[12..16].trim() == "C1'" {
+                sugars[usize::from(chain == "J")].push(point);
+            }
+        }
+        use crate::chemistry::Element;
+        let (radius, number) = match line[76..78].trim() {
+            "S" => (0.18, 16),
+            symbol => {
+                let element = match symbol {
+                    "C" => Element::Carbon,
+                    "O" => Element::Oxygen,
+                    "N" => Element::Nitrogen,
+                    "P" => Element::Phosphorus,
+                    _ => return Err("Unexpected element".into()),
+                };
+                (element.radius_nm(), element.atomic_number())
+            }
+        };
+        sphere(
+            &mut atoms,
+            point,
+            radius,
+            number,
+            Molecule::from_reference(chain)?,
+            chain.as_bytes()[0] - b'A',
+        );
+        labels.push(format!(
+            "{} · {} {} · {} · serial {}",
+            chain,
+            line[17..20].trim(),
+            line[22..26].trim(),
+            line[12..16].trim(),
+            line[6..11].trim()
+        ));
+    }
+    if sugars.iter().any(|row| row.len() != 147) || labels.len() != 13607 {
+        return Err("Expected 1KX5".into());
+    }
+    dna_center /= dna_atoms as f32;
+    for atom in atoms.chunks_exact_mut(8) {
+        let centered = Vec3::from_slice(atom) - dna_center;
+        atom[..3].copy_from_slice(&centered.to_array());
+    }
+    let path: Vec<_> = sugars[0]
+        .iter()
+        .zip(sugars[1].iter().rev())
+        .map(|(a, b)| (*a + *b) * 0.5 - dna_center)
+        .collect();
+    Ok(ReferenceCore {
+        atoms,
+        labels,
+        path,
+    })
+}
+
 #[wasm_bindgen]
 impl ChromatinArm {
-    #[wasm_bindgen(constructor)]
     pub fn new(pdb: &str) -> Result<Self, String> {
-        let mut atoms = Vec::new();
-        let mut labels = Vec::new();
-        let mut sugars = [Vec::new(), Vec::new()];
-        let mut dna_center = Vec3::ZERO;
-        let mut dna_atoms = 0;
-        for line in pdb
-            .lines()
-            .filter(|l| l.starts_with("ATOM  ") && l.len() >= 78 && l.is_ascii())
-        {
-            let coordinate = |i: usize| {
-                line[i..i + 8]
-                    .trim()
-                    .parse::<f32>()
-                    .map_err(|_| "Coordenada inválida")
-            };
-            let point = vec3(coordinate(30)?, coordinate(38)?, coordinate(46)?) * 0.1;
-            let chain = &line[21..22];
-            let dna = matches!(chain, "I" | "J");
-            if dna {
-                dna_center += point;
-                dna_atoms += 1;
-                if line[12..16].trim() == "C1'" {
-                    sugars[usize::from(chain == "J")].push(point);
-                }
-            }
-            let (r, color) = match line[76..78].trim() {
-                "C" => (
-                    0.17,
-                    if dna {
-                        vec3(0.36, 0.76, 0.91)
-                    } else {
-                        vec3(0.89, 0.67, 0.44)
-                    },
-                ),
-                "O" => (0.152, vec3(0.95, 0.23, 0.20)),
-                "N" => (0.155, vec3(0.21, 0.44, 0.98)),
-                "P" => (0.18, vec3(1., 0.57, 0.09)),
-                "S" => (0.18, vec3(1., 0.87, 0.18)),
-                _ => return Err("Elemento inesperado".into()),
-            };
-            sphere(&mut atoms, point, r, color);
-            labels.push(format!(
-                "{} · {} {} · {} · serie {}",
-                chain,
-                line[17..20].trim(),
-                line[22..26].trim(),
-                line[12..16].trim(),
-                line[6..11].trim()
-            ));
-        }
-        if sugars.iter().any(|row| row.len() != 147) || labels.len() != 13607 {
-            return Err("Se esperaba 1KX5".into());
-        }
-        dna_center /= dna_atoms as f32;
-        for atom in atoms.chunks_exact_mut(8) {
-            let centered = Vec3::from_slice(atom) - dna_center;
-            atom[..3].copy_from_slice(&centered.to_array());
-        }
-        let path: Vec<_> = sugars[0]
-            .iter()
-            .zip(sugars[1].iter().rev())
-            .map(|(a, b)| (*a + *b) * 0.5 - dna_center)
-            .collect();
-        let mut points = folded_path(17);
+        Self::with_seed(pdb, 17)
+    }
+    #[wasm_bindgen(constructor)]
+    pub fn with_seed(pdb: &str, seed: u32) -> Result<Self, String> {
+        let seed = WorldSeed(seed);
+        let ReferenceCore {
+            mut atoms,
+            mut labels,
+            path,
+        } = reference_core(pdb)?;
+        let mut points = folded_path(seed.stream(17));
         let anchor = points
             .iter()
             .enumerate()
@@ -155,16 +237,17 @@ impl ChromatinArm {
             length += p.distance(arc.last().unwrap().1);
             arc.push((length, p));
         }
-        let exposed = (1..=132).map(|i| {
-            let d = i as f32 * length / 133.;
+        let exposed = (1..=EXPOSED_COUNT).map(|i| {
+            let d = i as f32 * length / (EXPOSED_COUNT + 1) as f32;
             let j = arc.partition_point(|v| v.0 < d);
             let (a, p) = arc[j - 1];
             let (b, q) = arc[j];
             p.lerp(q, (d - a) / (b - a))
         });
         points.splice(anchor + 1..anchor + 1, exposed);
-        let focus = anchor + 66;
-        let mut rng = Variation(19);
+        let focus = anchor + EXPOSED_COUNT / 2;
+        let centromere = territory::extend_long_arm(&mut points, seed);
+        let mut rng = Variation(seed.stream(19));
         let mut cores: Vec<Core> = Vec::new();
         for (i, &center) in points.iter().enumerate() {
             let tangent =
@@ -172,9 +255,9 @@ impl ChromatinArm {
             let rotation = Quat::from_rotation_arc(Vec3::X, tangent)
                 * Quat::from_rotation_x(rng.between(-0.65, 0.65));
             if let Some(previous) = cores.last_mut() {
-                previous.next = center + rotation * path[0];
+                previous.next = center + rotation * linker_path::ENTRY;
             }
-            let exit = center + rotation * path[146];
+            let exit = center + rotation * linker_path::EXIT;
             cores.push(Core {
                 center,
                 rotation,
@@ -188,27 +271,27 @@ impl ChromatinArm {
             .fold(0., f32::max)
             + 0.001;
         let core_blocks = atom_blocks(&atoms, 0);
-        let max_pairs = cores
-            .iter()
-            .map(|core| linker_pairs(core.exit.distance(core.next)))
-            .max()
-            .unwrap_or(0);
-        let first_linker = labels.len();
-        let linker_ends = append_linker(&mut atoms, &mut labels, max_pairs)?;
-        let linker_blocks = atom_blocks(&atoms[first_linker * 8..], first_linker);
+        let linker_template = append_linker(&mut atoms, &mut labels, MAX_PAIRS)?;
+        let linkers = LinkerPaths::new(&cores, &atoms, linker_template, &path, pdb, focus, seed)?;
         Ok(Self {
+            motion: ThermalMotion::new(&cores, seed),
+            seed,
+            centromere,
             cores,
+            atomic: AtomicMotion::new(pdb, &atoms, &linkers, &path)?,
             atoms,
             core_radius,
             core_blocks,
-            linker_blocks,
-            linker_ends,
+            linkers,
             labels,
             focus,
         })
     }
     pub fn locate(&self, world: &mut Explorer, offset: i32, distance: f32) {
-        let index = (self.focus as i32 + offset.clamp(-100, 100)) as usize;
+        let index = self
+            .focus
+            .saturating_add_signed(offset as isize)
+            .min(self.cores.len() - 1);
         let center = self.cores[index].center;
         world.camera.frame_dna(distance, false);
         world.camera.position += center;
@@ -220,8 +303,172 @@ impl ChromatinArm {
             world.camera.face_origin();
         }
     }
+    pub fn set_spontaneous(&mut self, enabled: bool) {
+        self.linkers.breathing.set_automatic(enabled);
+    }
+    pub fn set_unwrapping(&mut self, pairs: usize) {
+        self.set_spontaneous(false);
+        self.linkers.breathing.selected_mut().request(pairs);
+    }
+    pub fn select_exit(&mut self, index: usize) {
+        self.linkers.breathing.select(index);
+    }
+    pub fn active_exits(&self) -> Vec<f32> {
+        let region = &self.linkers.breathing;
+        region
+            .active
+            .iter()
+            .flat_map(|&index| {
+                let exit = region.get(index).unwrap();
+                [index as f32, exit.front, exit.load]
+            })
+            .collect()
+    }
+    pub fn breathing_metrics(&self, world: &Explorer) -> Vec<f32> {
+        let exit = self.linkers.breathing.selected();
+        let mut metrics = exit.metrics();
+        let near = world.camera.position.distance(self.cores[exit.core].center)
+            <= thermal_motion::ACTIVATE;
+        metrics.extend([
+            if near { 1. } else { 0. },
+            exit.front,
+            exit.load,
+            self.motion.displacement(exit.core - 1),
+            self.motion.displacement(exit.core + 1),
+            exit.core as f32,
+        ]);
+        metrics
+    }
+    pub fn advance_unwrapping(&mut self, world: &Explorer, seconds: f32, thermal: bool) -> bool {
+        if thermal
+            || self.linkers.breathing.automatic
+            || world
+                .camera
+                .position
+                .distance(self.cores[self.linkers.breathing.selected().core].center)
+                > thermal_motion::ACTIVATE
+        {
+            return false;
+        }
+        let changed = self.linkers.advance_breathing(seconds);
+        if changed {
+            self.atomic.clear();
+            self.atomic
+                .apply_openings(&self.motion, &self.cores, &self.linkers, true);
+        }
+        changed
+    }
+    pub fn advance_thermal(&mut self, world: &Explorer, seconds: f32, temperature: f32) -> bool {
+        let eye = world.camera.position;
+        let changed = self.motion.advance(
+            &self.cores,
+            eye,
+            seconds,
+            temperature,
+            Some(&mut self.linkers.breathing),
+        );
+        if changed
+            || self.motion.active_count() == 0
+            || !self.linkers.breathing.active.is_empty() && seconds == 0.
+        {
+            self.atomic
+                .update(&self.motion, &self.cores, &self.linkers, eye, temperature);
+        }
+        changed
+    }
+    pub fn atomic_offsets(&self) -> Vec<f32> {
+        self.atomic.offsets.clone()
+    }
+    pub fn active_atoms(&self) -> usize {
+        self.atomic.active_count()
+    }
+    pub fn linker_metrics(&self, offset: i32) -> Vec<f32> {
+        let index = self
+            .focus
+            .saturating_add_signed(offset as isize)
+            .min(self.cores.len() - 2);
+        let frames = self.linkers.frames(&self.cores, &self.motion, index);
+        let pairs = frames.len() - 2;
+        let (angle, spacing) = linker_path::step_metrics(&frames, (pairs - 1) / 2);
+        vec![pairs as f32, angle, spacing]
+    }
+    pub fn locate_neighbors(&self, world: &mut Explorer) {
+        let index = self.linkers.breathing.selected().core;
+        let [previous, center, next] =
+            [index - 1, index, index + 1].map(|i| self.motion.pose(&self.cores, i).center);
+        let normal = (previous - center)
+            .cross(next - center)
+            .normalize_or(Vec3::Z);
+        let pivot = (previous + next + center) / 3.;
+        let exit = self.motion.pose(&self.cores, index).exit;
+        let side = if normal.dot(exit - center) < 0. {
+            -normal
+        } else {
+            normal
+        };
+        world.camera.frame_dna(19., false);
+        world.camera.pivot = pivot;
+        world.camera.position = pivot + side * 19.;
+        world.camera.face_origin();
+    }
+    pub fn locate_breathing(&self, world: &mut Explorer) {
+        let index = self.linkers.breathing.selected().core;
+        let core = self.motion.pose(&self.cores, index);
+        world.camera.frame_dna(8., false);
+        world.camera.pivot = core.center + core.rotation * vec3(3.4, 2.4, -2.);
+        world.camera.position =
+            world.camera.pivot + core.rotation * vec3(-0.15, 0.35, -1.).normalize() * 8.;
+        world.camera.face_origin();
+    }
+    pub fn locate_linker(&self, world: &mut Explorer, offset: i32) {
+        let index = self
+            .focus
+            .saturating_add_signed(offset as isize)
+            .min(self.cores.len() - 2);
+        let core = self.motion.pose(&self.cores, index);
+        let next = self.motion.pose(&self.cores, index + 1);
+        let midpoint = core.exit.lerp(core.next, 0.5);
+        let outward = (midpoint - core.center.lerp(next.center, 0.5)).normalize_or_zero();
+        let side = (core.next - core.exit).cross(outward).normalize_or_zero();
+        world.camera.frame_dna(10., false);
+        world.camera.pivot = midpoint + outward * 1.4;
+        world.camera.position = world.camera.pivot + (side + outward * 0.65).normalize() * 10.;
+        world.camera.face_origin();
+    }
+    pub fn locate_tail(&self, world: &mut Explorer) {
+        let core = self.motion.pose(&self.cores, self.focus);
+        let (tip, base) = self.atomic.tail_landmarks();
+        let axis = core.rotation * (tip - base);
+        let side = axis.cross(Vec3::Y).normalize_or_zero();
+        let center = core.center + core.rotation * tip.lerp(base, 0.55);
+        world.camera.frame_dna(4.6, false);
+        world.camera.pivot = center;
+        world.camera.position = center + side * 4.6;
+        world.camera.face_origin();
+    }
+    pub fn reset_thermal(&mut self) {
+        self.motion = ThermalMotion::new(&self.cores, self.seed);
+        self.linkers.reset_motion();
+        self.linkers.breathing.reset_loads();
+        self.atomic.clear();
+        self.atomic
+            .apply_openings(&self.motion, &self.cores, &self.linkers, true);
+    }
+    pub fn active_cores(&self) -> usize {
+        self.motion.active_count()
+    }
+    pub fn displacement(&self, offset: i32) -> f32 {
+        self.motion.displacement(
+            self.focus
+                .saturating_add_signed(offset as isize)
+                .min(self.cores.len() - 1),
+        )
+    }
     pub fn focus_index(&self) -> usize {
         self.focus
+    }
+    pub fn centromere_index(&self) -> usize {
+        self.centromere
     }
     pub fn count(&self) -> usize {
         self.cores.len()
@@ -244,7 +491,8 @@ impl ChromatinArm {
             world.camera.position += center;
             world.camera.pivot = center;
         } else {
-            world.camera.position = vec3(-1000., 0., 800.);
+            world.camera.pivot = vec3(680., 45., 50.);
+            world.camera.position = world.camera.pivot + vec3(-330., 80., 1550.);
             world.camera.face_origin();
         }
     }
@@ -255,16 +503,16 @@ impl ChromatinArm {
     /// Trilinear splats of core centers, 16 nm cells. Only optical density
     /// survives at long range. The molecule catalog is never sampled there.
     pub fn density(&self) -> Vec<u8> {
-        let mut voxels = vec![0f32; 64 * 128 * 80];
+        let mut voxels = vec![0f32; 160 * 160 * 128];
         for core in &self.cores {
-            let grid = core.center / 16. + vec3(31.5, 63.5, 31.5);
+            let grid = core.center / 16. + vec3(31.5, 79.5, 63.5);
             let origin = grid.floor().as_uvec3();
             let weight = grid.fract();
             for mask in 0..8 {
                 let offset = glam::uvec3(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
                 let cell = origin + offset;
                 let factor = Vec3::ONE - (weight - offset.as_vec3()).abs();
-                voxels[((cell.z * 128 + cell.y) * 64 + cell.x) as usize] +=
+                voxels[((cell.z * 160 + cell.y) * 160 + cell.x) as usize] +=
                     factor.x * factor.y * factor.z;
             }
         }
@@ -326,33 +574,60 @@ impl ChromatinArm {
                     .cmple(normals * radius)
                     .all()
         };
-        for (index, core) in self.cores.iter().enumerate() {
+        for index in self
+            .motion
+            .batches
+            .iter()
+            .flat_map(|batch| batch.nearby(eye, horizon + padding + 48.))
+        {
+            let core = &self.cores[index];
             if isolated && index != self.focus {
                 continue;
             }
             if !visible(
                 core.center,
-                (self.core_radius + 2.).max(core.next.distance(core.center) + 2.),
+                (self.core_radius + 5. + self.atomic.max_excursion)
+                    .max(core.next.distance(core.center) + 10.),
             ) {
                 continue;
             }
+
+            let core = self.motion.pose(&self.cores, index);
+            let displacement = self.motion.displacement(index);
             let mut submit = |blocks: &[AtomBlock], origin: Vec3, rotation: Quat, end: usize| {
                 for block in blocks {
                     if block.first >= end {
                         break;
                     }
-                    let center = origin + rotation * block.center;
-                    if !visible(center, block.radius) {
+                    let mut center = origin + rotation * block.center;
+                    if density
+                        && let Some(exit) = self.linkers.breathing.get(index)
+                        && exit.open()
+                        && block.first < 6021
+                    {
+                        let shifts = &exit.offsets[block.first..block.first + block.count];
+                        center +=
+                            rotation * (shifts.iter().copied().sum::<Vec3>() / block.count as f32);
+                    }
+                    let row = self.atomic.row(index, block.first);
+                    if !visible(
+                        center,
+                        block.radius
+                            + if row >= 0. {
+                                self.atomic.max_excursion
+                            } else {
+                                0.
+                            },
+                    ) {
                         continue;
                     }
                     if density {
-                        let linker = block.first >= 13607;
-                        if dna_only && !linker && block.first >= 6021 {
+                        if dna_only && block.first >= 6021 {
                             continue;
                         }
                         let weight = block.count.min(end - block.first) as f32 / BLOCK_SIZE as f32;
                         output.extend(center.to_array());
-                        output.push(if linker { -weight } else { weight });
+                        output.push(weight);
                         continue;
                     }
                     output.extend(origin.to_array());
@@ -361,28 +636,46 @@ impl ChromatinArm {
                     output.extend([
                         block.first as f32,
                         block.count.min(end - block.first) as f32,
+                        row,
+                        displacement,
                     ]);
                 }
             };
-            if visible(core.center, self.core_radius) {
+            if visible(core.center, self.core_radius + self.atomic.max_excursion) {
                 submit(&self.core_blocks, core.center, core.rotation, usize::MAX);
             }
             if isolated {
                 continue;
             }
-            let axis = core.next - core.exit;
-            let length = axis.length();
-            let pairs = linker_pairs(length);
-            if pairs > 0 && visible(core.exit + axis * 0.5, length * 0.5 + 2.) {
-                let unit = axis / length;
-                let rotation = Quat::from_rotation_arc(Vec3::Z, unit);
-                let margin = 0.5 * (length - (pairs - 1) as f32 * crate::helix::RISE);
-                submit(
-                    &self.linker_blocks,
-                    core.exit + margin * unit,
-                    rotation,
-                    self.linker_ends[pairs - 1],
-                );
+            if index + 1 < self.cores.len()
+                && visible(
+                    core.exit.lerp(core.next, 0.5),
+                    core.exit.distance(core.next) * 0.5 + 8.,
+                )
+            {
+                if density {
+                    self.linkers.density_samples(
+                        &self.cores,
+                        &self.motion,
+                        index,
+                        |point, weight| {
+                            if visible(point, 1.4) {
+                                output.extend(point.to_array());
+                                output.push(-weight);
+                            }
+                        },
+                    );
+                    continue;
+                }
+                let frames = self.linkers.frames(&self.cores, &self.motion, index);
+                for (block, pose) in self.linkers.blocks_for(frames.len()).zip(frames) {
+                    submit(
+                        std::slice::from_ref(block),
+                        pose.origin,
+                        pose.rotation,
+                        usize::MAX,
+                    );
+                }
             }
         }
         output
@@ -418,43 +711,140 @@ fn atom_blocks(data: &[f32], offset: usize) -> Vec<AtomBlock> {
         .collect()
 }
 
-fn linker_pairs(length: f32) -> usize {
-    ((length / crate::helix::RISE).round() as usize).saturating_sub(1)
+// One reusable straight reference. Per-pair placements bend it in world space.
+fn chromatin_modes(
+    template: &LinkerTemplate,
+    mut edges: crate::covalent_topology::Bonds,
+    pairs: &[crate::covalent_topology::Bonds],
+) -> crate::thermal_modes::ThermalModes {
+    use crate::covalent_topology::BondKind;
+    edges.extend(pairs.iter().flatten().copied());
+    for adjacent in template.backbone.windows(2) {
+        edges.push((adjacent[0][1], adjacent[1][0], BondKind::SINGLE));
+        edges.push((adjacent[0][2], adjacent[1][3], BondKind::SINGLE));
+    }
+    crate::thermal_modes::ThermalModes::new(*template.ends.last().unwrap(), &edges)
 }
 
-// Straight, illustrative B-DNA segments. Preserve the rise and atom radii;
-// split the residual distance evenly between the two ends.
+fn linker_bonds(template: &LinkerTemplate) -> Result<Vec<crate::covalent_topology::Bonds>, String> {
+    use crate::covalent_topology::{self, Bonds};
+    use linker_path::{CORE_END, MAX_PAIRS};
+    use std::collections::HashMap;
+    let duplex = crate::helix::build()?;
+    let mut pairs = vec![Bonds::new(); MAX_PAIRS + 2];
+    let mut start = CORE_END;
+    for (i, edges) in pairs.iter_mut().enumerate() {
+        let pair = &duplex.pairs[12 + i % 12];
+        if i < MAX_PAIRS {
+            for (strand, base) in pair.strands.iter().zip(pair.bases) {
+                let ids: HashMap<_, _> = duplex.atoms[strand.clone()]
+                    .iter()
+                    .enumerate()
+                    .map(|(k, a)| (a.name.as_str(), start + k))
+                    .collect();
+                covalent_topology::nucleotide(base, &ids, edges);
+                start += strand.len();
+            }
+        } else {
+            // Mirror the two phosphate groups appended by append_linker.
+            let source = &duplex.pairs[12];
+            let side = 1 - (i - MAX_PAIRS);
+            let ids = duplex.atoms[source.strands[side].clone()]
+                .iter()
+                .filter(|atom| matches!(atom.name.as_str(), "P" | "OP1" | "OP2"))
+                .enumerate()
+                .map(|(index, atom)| (atom.name.as_str(), start + index))
+                .collect();
+            covalent_topology::nucleotide(source.bases[side], &ids, edges);
+            start += 3;
+        }
+        if start != template.ends[i] {
+            return Err("Mismatched linker site order".into());
+        }
+    }
+    Ok(pairs)
+}
+
+struct LinkerTemplate {
+    ends: Vec<usize>,
+    // P and O3' in strands A and B respectively.
+    backbone: Vec<[usize; 4]>,
+    caps: [usize; 2],
+}
 fn append_linker(
     data: &mut Vec<f32>,
     labels: &mut Vec<String>,
     pairs: usize,
-) -> Result<Vec<usize>, String> {
-    use crate::{chemistry::Element, helix};
+) -> Result<LinkerTemplate, String> {
+    use crate::helix;
     let duplex = helix::build()?;
     let mut ends = Vec::new();
+    let mut backbone = Vec::new();
+    let mut caps = [0; 2];
     for index in 0..pairs {
         let pair = &duplex.pairs[12 + index % 12];
         let rotation = Quat::from_rotation_z(index as f32 * helix::TWIST);
-        for strand in &pair.strands {
+        let mut sites = [usize::MAX; 4];
+        for (side, strand) in pair.strands.iter().enumerate() {
             for atom in &duplex.atoms[strand.clone()] {
+                match atom.name.as_str() {
+                    "P" => sites[2 * side] = labels.len(),
+                    "O3'" => sites[2 * side + 1] = labels.len(),
+                    _ => (),
+                }
                 let position = Vec3::Z * (index as f32 * helix::RISE) + rotation * atom.position;
-                let tint = if atom.element == Element::Carbon {
-                    vec3(0.36, 0.76, 0.91)
-                } else {
-                    Vec3::from_array(crate::dna_structure::palette(atom.element))
-                };
-                sphere(data, position, atom.element.radius_nm(), tint);
+                sphere(
+                    data,
+                    position,
+                    atom.element.radius_nm(),
+                    atom.element.atomic_number(),
+                    Molecule::Dna,
+                    10 + (atom.residue.chain as u8 - b'A'),
+                );
                 labels.push(format!(
-                    "ADN de enlace generado · par {} · cadena {} · {}",
+                    "Generated linker DNA · pair {} · chain {} · {}",
                     index + 1,
                     atom.residue.chain,
                     atom.name
                 ));
             }
         }
+        if sites.contains(&usize::MAX) {
+            return Err("Missing linker backbone site".into());
+        }
+        backbone.push(sites);
         ends.push(labels.len());
     }
-    Ok(ends)
+    // 1KX5 starts both 5-prime residues at O5'. Add missing phosphate
+    // groups to the synthetic catalog only, outside the original serials.
+    for (side, shift) in linker_path::CAP_SHIFTS.into_iter().enumerate() {
+        for atom in &duplex.atoms[duplex.pairs[12].strands[1 - side].clone()] {
+            if !matches!(atom.name.as_str(), "P" | "OP1" | "OP2") {
+                continue;
+            }
+            if atom.name == "P" {
+                caps[side] = labels.len();
+            }
+            sphere(
+                data,
+                atom.position + shift,
+                atom.element.radius_nm(),
+                atom.element.atomic_number(),
+                Molecule::Dna,
+                11 - side as u8,
+            );
+            labels.push(format!(
+                "Generated linker DNA · 5′ · chain {} · {}",
+                atom.residue.chain, atom.name
+            ));
+        }
+        ends.push(labels.len());
+    }
+    Ok(LinkerTemplate {
+        ends,
+        backbone,
+        caps,
+    })
 }
 
 #[test]
@@ -462,7 +852,7 @@ fn reference_and_fold_are_stable() {
     let arm = ChromatinArm::new(include_str!("../web/structures/1KX5.pdb")).unwrap();
     assert!(arm.count() > 40000);
     assert_eq!(arm.atoms.len(), arm.labels.len() * 8);
-    assert!(arm.labels.len() < 32768 && arm.labels.len() > 13607);
+    assert!(arm.labels.len() > 13607);
     assert!(
         arm.atoms
             .chunks_exact(8)
@@ -485,11 +875,11 @@ fn reference_and_fold_are_stable() {
         arm.locate(&mut world, 0, distance);
         let isolated = arm.placements(&world, true, 1.78);
         assert!(!isolated.is_empty());
-        assert!(isolated.chunks_exact(10).all(|p| p[8] + p[9] <= 13607.));
+        assert!(isolated.chunks_exact(12).all(|p| p[8] + p[9] <= 13607.));
         if distance <= 24. {
             assert_eq!(
                 isolated
-                    .chunks_exact(10)
+                    .chunks_exact(12)
                     .map(|p| p[9] as usize)
                     .sum::<usize>(),
                 13607
@@ -497,7 +887,7 @@ fn reference_and_fold_are_stable() {
         }
         assert!(
             arm.placements(&world, false, 1.78)
-                .chunks_exact(10)
+                .chunks_exact(12)
                 .any(|p| p[8] >= 13607.)
         );
     }
@@ -510,7 +900,7 @@ fn reference_and_fold_are_stable() {
         if point.distance(world.camera.position) - row[3] < horizon {
             assert!(
                 visible
-                    .chunks_exact(10)
+                    .chunks_exact(12)
                     .any(|p| (p[8] as usize..(p[8] + p[9]) as usize).contains(&id))
             );
         }
@@ -532,4 +922,84 @@ fn reference_and_fold_are_stable() {
     assert!(arm.fiber_density(&world, false, 1.78, false).is_empty());
     assert!(arm.placements(&world, false, 1.78).is_empty());
     assert!(arm.density().iter().any(|&value| value > 0));
+}
+
+#[test]
+fn catalog_preserves_element_species_and_chain_across_motion() {
+    let pdb = include_str!("../web/structures/1KX5.pdb");
+    let mut arm = ChromatinArm::new(pdb).unwrap();
+    let original = arm.template();
+    let mut seen = [false; 12];
+    for (row, line) in original
+        .chunks_exact(8)
+        .zip(pdb.lines().filter(|l| l.starts_with("ATOM  ")))
+    {
+        let chain = (line.as_bytes()[21] - b'A') as usize;
+        assert_eq!(row[6], chain as f32);
+        assert_eq!(row[5], [3., 4., 1., 2., 3., 4., 1., 2., 0., 0.][chain]);
+        assert_eq!(
+            row[4],
+            match line[76..78].trim() {
+                "C" => 6.,
+                "N" => 7.,
+                "O" => 8.,
+                "P" => 15.,
+                "S" => 16.,
+                _ => panic!(),
+            }
+        );
+        seen[chain] = true;
+    }
+    for row in original.chunks_exact(8).skip(13607) {
+        assert_eq!(row[5], 0.);
+        assert!(row[6] == 10. || row[6] == 11.);
+        seen[row[6] as usize] = true;
+    }
+    assert!(seen.into_iter().all(|v| v));
+    let mut world = Explorer::new();
+    arm.focus(&mut world, true);
+    arm.advance_thermal(&world, 0.05, 310.);
+    assert_eq!(arm.template(), original);
+    let blocks = arm.placements(&world, true, 1.78);
+    assert!(!blocks.is_empty() && arm.displacement(0) > 0.);
+    assert!(
+        blocks
+            .chunks_exact(12)
+            .all(|b| b[11] == arm.displacement(0))
+    );
+}
+
+#[test]
+fn fog_preserves_the_curved_linker_across_the_former_distance_cutoff() {
+    let mut arm = ChromatinArm::new(include_str!("../web/structures/1KX5.pdb")).unwrap();
+    let mut world = Explorer::new();
+    arm.locate_linker(&mut world, 0);
+    arm.advance_thermal(&world, 0.05, 310.);
+    let core = arm.motion.pose(&arm.cores, arm.focus);
+    let axis = (core.next - core.exit).normalize();
+    let mut expected = Vec::new();
+    arm.linkers
+        .density_samples(&arm.cores, &arm.motion, arm.focus, |p, w| {
+            expected.push([p.x, p.y, p.z, -w])
+        });
+    assert!(
+        expected
+            .iter()
+            .any(|p| (Vec3::from_slice(p) - core.exit).cross(axis).length() > 1.)
+    );
+    let count = arm.linkers.frames(&arm.cores, &arm.motion, arm.focus).len() - 2;
+    let mass = expected.iter().map(|p| -p[3]).sum::<f32>() * BLOCK_SIZE as f32;
+    assert!((mass - (arm.linkers.template.ends[count - 1] - 13607 + 6) as f32).abs() < 0.002);
+    for distance in [70., 46.01, 45.99, 34., 28., 46.01] {
+        world.camera.position = core.exit + Vec3::Z * distance;
+        world.camera.pivot = core.exit;
+        world.camera.face_origin();
+        let samples = arm.fiber_density(&world, false, 1.78, false);
+        for point in &expected {
+            assert!(
+                samples.chunks_exact(4).any(|p| p == point),
+                "missing sample at {distance} nm"
+            );
+        }
+    }
 }

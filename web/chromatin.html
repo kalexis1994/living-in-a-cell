@@ -1,40 +1,128 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Cromatina · Living in a Cell</title>
+<title>Chromatin · Living in a Cell</title>
 <link rel="stylesheet" href="lab.css">
-<style>main h1{font-size:23px}main select{width:145px}#position{accent-color:#72e5cd;width:100%}main .actions button{width:47%}#description{font-size:13px}header a{font-size:13px}</style>
-<canvas aria-label="Prototipo de brazo cromosómico"></canvas>
-<header><a href="lab.html">← Laboratorio</a><a href="nucleotides.html">Apertura del ADN →</a><button id="hide">Paneles · H</button></header>
+<style>main h1{font-size:23px}main select{width:145px}#position{accent-color:#72e5cd;width:100%}main .actions button{width:47%}#description{font-size:13px}header a{font-size:13px}
+#peeling{margin-top:10px;padding:10px 0;border-block:1px solid #9bc9ea33}#release{width:100%;accent-color:#77e6cd}#peeling dl{margin:6px 0}#peeling button{padding:6px 2px}
+#loadChart{width:100%;height:46px;background:#070e18;border-radius:6px;fill:none;stroke-width:1.6}
+#releaseTrace{stroke:#77e6cd}#loadTrace{stroke:#ffc482}
+#neighbors{white-space:nowrap}#peeling .release{color:#77e6cd}#peeling .load{color:#ffc482}
+#exitList{height:148px;overflow:auto;scrollbar-width:thin}#exitList:empty{height:0}#exitId{font:12px monospace;color:#77e6cd}
+#peeling .exitRow{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;width:100%;margin:1px 0;padding:2px 0;font:12px monospace;font-variant-numeric:tabular-nums}
+#peeling .exitRow[aria-pressed=true]{border-color:#77e6cd;background:#19383e}
+.exitRow span{background:linear-gradient(to right,currentColor var(--amount),transparent var(--amount)) bottom left/100% 2px no-repeat;padding-bottom:3px}
+#peeling .exitHeading{display:flex;justify-content:space-between;margin:8px 2px 4px;font-size:12px}
+#linkerInfo dl{margin:6px 0;color:#93b7c7}
+#linkerInfo dd{color:#77e6cd}
+#thermal{margin-top:14px;padding-top:10px;border-top:1px solid #9bc9ea33}
+#thermal input[type=range]{width:100%;accent-color:#72e5cd}
+#thermal button{margin-top:6px;width:100%}
+#thermal .actions button{width:49%}
+#thermal dl{margin:10px 0}
+#compare{background:#77e6cd;color:#092329;font-weight:bold}
+#thermal button:disabled{opacity:.55}
+#motionChart{width:100%;height:46px;background:#070e18;border-radius:6px}
+#motionChart path{stroke:#72e5cd;stroke-width:1.5;fill:none}
+#motionChart line{stroke:#264350;stroke-dasharray:3 4}
+#thermal small{letter-spacing:1px}
+#details{margin-top:14px}
+body.testing main{display:none}
+@media(max-width:760px){aside.panel{display:block;width:210px}body:not(.testing) aside.panel{top:auto;bottom:88px;max-height:34vh}}
+#colorLegend{display:flex;flex-wrap:wrap;gap:5px 10px;font-size:11px;color:#e0ecf6}
+#colorLegend span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--swatch);margin-right:4px}
+#colorHint{margin:6px 0 10px}
+#colorMode{color:#77e6cd}
+#colorReadout{display:none}
+.compact #colorReadout{display:block}
+#seedForm{display:flex;gap:6px;align-items:center;margin:12px 0}
+#seedForm button{width:auto;margin:0;padding:6px 8px}
+#worldSeed{width:0;flex:1;min-width:0;background:#081521;color:#77e6cd;border:1px solid #36526a;padding:6px;border-radius:7px;font:12px monospace}
+main button:disabled{opacity:.45}
+</style>
+<canvas aria-label="Synthetic chromosome"></canvas>
+<header><a href="lab.html">← Laboratory</a><a href="nucleotides.html">DNA opening →</a><button id="hide">Panels · H</button><select id="language" aria-label="Language" style="width:58px"><option value="es">ES</option><option value="en">EN</option></select></header>
 <main class="panel">
-<small>CROMATINA · PROTOTIPO</small>
-<h1>Brazo cromosómico</h1>
-<p id="description">Plegamiento ilustrativo con un bucle expuesto. Representa accesibilidad potencial. No hay transcripción en curso.</p>
-<button id="arm">Sombra del brazo</button>
-<button id="loop">Región expuesta</button>
-<button id="run">Acercarse al nucleosoma</button>
-<label for="position">Recorrer la fibra <b id="number"></b></label>
-<input id="position" type="range" min="-100" max="100" value="0">
-<div class="actions"><button id="back">← Anterior</button><button id="next">Siguiente →</button></div>
-<label>Vista<select id="display"><option value="0">ADN e histonas</option><option value="1">Solo ADN local</option><option value="2">Marcar región</option></select></label>
-<label>Luz · L<select id="lighting"><option value="camera">Luz de cámara</option><option value="ambient">Ambiente</option></select></label>
-<label id="powerLabel">Intensidad <input type="range" id="power" min="20" max="160" step="5" value="100" style="width:137px;accent-color:#72e5cd"></label>
-<label>Aislar 1KX5<input id="isolated" type="checkbox"></label>
-<p>Carbono en azul claro para el ADN y ocre para las histonas. El ADN de enlace entre nucleosomas se genera con una plantilla de doble hélice.</p>
+<small>CHROMATIN · PROTOTYPE</small>
+<h1>G1 chromosome</h1>
+<p id="description">One synthetic chromatin fiber with two arms and an exposed loop.</p>
+<form id="seedForm"><label for="worldSeed">Seed</label><input type="number" id="worldSeed" required min="0" max="4294967295" step="1"><button>Apply</button></form>
+<button id="arm">Chromosome silhouette</button>
+<div class="actions"><button id="pArm">Short arm · p</button><button id="qArm">Long arm · q</button></div>
+<button id="centromere">Centromere</button>
+<div class="actions"><button id="pEnd">p end</button><button id="qEnd">q end</button></div>
+<button id="loop">Exposed region</button>
+<button id="run">Approach nucleosome</button>
+<button id="breathing">Nucleosome breathing</button>
+<section id="peeling" hidden>
+<small>EXPOSED LOOP · EXIT</small> <b id="exitId"></b>
+<label>Spontaneous breathing<input id="spontaneous" type="checkbox" checked></label>
+<div class="actions"><button id="exitView">DNA exit</button><button id="neighborView">Neighbors</button></div>
+<div id="localExits">
+<div class="exitHeading"><span>Active exits</span><b id="exitCount"></b><span class="release">Pairs</span><span class="load">Load</span></div>
+<div id="exitList"></div>
+</div>
+<div id="manualRelease" hidden>
+<label for="release">Release target <b id="releaseValue">0</b></label>
+<input id="release" type="range" min="0" max="30" value="0">
+<div class="actions"><button id="rewrap">Rewrap</button><button id="unwrap">Open 30 bp</button></div>
+</div>
+<dl><div class="release"><dt>Released pairs</dt><dd id="released"></dd></div>
+<div class="load"><dt>Relative load</dt><dd id="load"></dd></div></dl>
+<svg id="loadChart" viewBox="0 0 208 46" aria-label="Release and linker load history"><path id="releaseTrace"/><path id="loadTrace"/></svg>
+<dl><div><dt>Previous · next</dt><dd id="neighbors"></dd></div>
+<div><dt>Bound contacts</dt><dd id="contacts"></dd></div>
+<div><dt>Exit shift</dt><dd id="exitShift"></dd></div></dl>
+<p id="peelHint"></p>
+</section>
+<button id="linker">Inspect linker DNA</button>
+<div id="linkerInfo" hidden>
+<p>Middle step of the selected linker</p>
+<dl><div><dt>Base pairs</dt><dd id="linkerPairs"></dd></div>
+<div><dt>Local twist</dt><dd id="linkerTwist"></dd></div>
+<div><dt>Step spacing</dt><dd id="linkerSpacing"></dd></div></dl>
+</div>
+<button id="tail">Histone H3 tail · E</button>
+<label for="position">Explore fiber <b id="number"></b></label>
+<input id="position" type="range" value="0">
+<div class="actions"><button id="back">← Previous</button><button id="next">Next →</button></div>
+<label>Color · C<select id="colorMode"></select></label>
+<div id="colorLegend"></div><p id="colorHint"></p>
+<label>View<select id="display"><option value="0">DNA and histones</option><option value="1">Local DNA only</option><option value="2">Mark region</option></select></label>
+<label>Relief<select id="relief"><option value="soft">Soft</option><option value="classic">Original CPK</option></select></label>
+<label>Light · L<select id="lighting"><option value="camera">Camera</option><option value="ambient">Ambient</option></select></label>
+<label id="powerLabel">Intensity <input type="range" id="power" min="20" max="160" step="5" value="100" style="width:137px;accent-color:#72e5cd"></label>
+<label>Isolate 1KX5<input id="isolated" type="checkbox"></label>
+<p>Linker DNA follows the moving ends of 1KX5. Its path and twist are illustrative.</p>
 </main>
 <aside class="panel">
-<small>ESCALA DEL MODELO</small>
-<h2 id="count"></h2><p>Nucleosomas de la fibra sintética</p>
-<dl><div><dt>Región expuesta</dt><dd>132 unidades</dd></div><div><dt>ADN por núcleo</dt><dd>147 pb</dd></div><div><dt>Histonas</dt><dd>8 por núcleo</dd></div><div><dt>Átomos por núcleo</dt><dd>13.607</dd></div></dl>
-<p>Con 197 pb por repetición como referencia, 132 unidades equivalen a unas 26.000 pb. El tamaño del bucle es ilustrativo.</p>
+<small>LIVE PERFORMANCE</small>
+<h2 id="fps">— FPS</h2>
+<section id="thermal">
+<small>THERMAL FLUCTUATIONS</small>
+<div class="actions"><button id="exposed">Loop</button><button id="compactRegion">Compact</button></div>
+<label>Motion · T<input id="enabled" type="checkbox" checked></label>
+<label for="temperature">Temperature <b id="kelvin">310 K</b></label>
+<input type="range" id="temperature" min="270" max="360" step="5" value="310">
+<label>Time<select id="rate"><option value=".25">×0.25</option><option selected value="1">×1</option><option value="2">×2</option></select></label>
+<button id="pause">Pause · Space</button>
+<dl><div><dt>Active atoms</dt><dd id="atoms">—</dd></div><div><dt>Active nucleosomes</dt><dd id="active">—</dd></div><div><dt>Physics per frame</dt><dd id="thermalCost">—</dd></div>
+<div><dt id="track">Displacement</dt><dd id="rms">—</dd></div></dl>
+<svg id="motionChart" viewBox="0 0 208 46" aria-label="Selected nucleosome displacement from rest"><line x1="0" y1="23" x2="208" y2="23"/><path id="trace"/></svg>
+<p id="motionStatus"></p>
+<button id="compare">Compare FPS and motion</button>
+<button id="cancel" hidden>Stop test · Esc</button>
+<p>Local vibrations and tail bending with approximate contacts. Timing and amplitude are illustrative.</p>
+</section>
+<details id="details"><summary>Model scale</summary>
+<h2 id="count"></h2><p>Nucleosomes in the synthetic fiber</p>
+<dl><div><dt>Exposed region</dt><dd>132 units</dd></div><div><dt>DNA per core</dt><dd>147 bp</dd></div><div><dt>Histones</dt><dd>8 per core</dd></div><div><dt>Atoms per core</dt><dd>13,607</dd></div></dl>
+<p>At 197 bp per repeat, 132 units represent about 26,000 bp. The loop size is illustrative.</p>
 <p><a href="https://www.rcsb.org/structure/1KX5" target="_blank" rel="noopener">1KX5 · RCSB PDB ↗</a></p>
-</aside>
-<div id="aim"></div><footer><div id="identity"></div><b id="speed"></b><div>Clic para capturar e identificar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera</div></footer>
-<output>Cargando estructura 1KX5…</output>
+</details></aside>
+<dialog><h2>Exposed loop and compact chromatin</h2><div id="report"></div><div class="actions"><button id="export">Download JSON</button><button id="close">Return to flight</button></div></dialog>
+<div id="aim"></div><footer><b id="colorReadout"></b><div id="progress"></div><b id="speed"></b><div>Click to capture · C color · WASD + Q/E · Wheel for speed · Shift ×3 · Esc releases</div></footer>
+<output>Loading 1KX5 structure…</output>
 <script type="module" src="chromatin.js"></script></html>
-
-
-
-

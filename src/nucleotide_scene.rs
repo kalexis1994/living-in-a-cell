@@ -65,7 +65,7 @@ impl NucleotideScene {
                     let atom = &dna.atoms[index];
                     let position = strand_rotation(side) * (motion.local[index] - center);
                     if position.length() + atom.element.radius_nm() + 0.05 >= BOUND {
-                        return Err("Plantilla fuera del campo del nucleótido".into());
+                        return Err("Template outside nucleotide field".into());
                     }
                     spheres.extend(position.to_array());
                     spheres.push(atom.element.radius_nm());
@@ -109,7 +109,7 @@ impl NucleotideScene {
         let first = key / 1024;
         let offset = key % 1024;
         if offset == 0 {
-            return Err("Selección vacía".into());
+            return Err("Empty selection".into());
         }
         self.dna.describe(first + offset - 1)
     }

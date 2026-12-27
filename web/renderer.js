@@ -1,8 +1,15 @@
+import {translate} from "./localization.js";
 async function loadShader(gl, type, path) {
     const shader = gl.createShader(type);
-    const response = await fetch(path);
+    const response = await fetch(path,{cache:"no-store"});
     if (!response.ok) throw Error(path);
-    gl.shaderSource(shader, await response.text());
+    let source=await response.text();
+    for(const [include,file] of source.matchAll(/^#include "([a-z_]+\.glsl)"/gm)){
+        const shared=await fetch("shaders/"+file,{cache:"no-store"});
+        if(!shared.ok)throw Error("Could not load shader include "+file);
+        source=source.replace(include,await shared.text());
+    }
+    gl.shaderSource(shader,source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
     return shader;
@@ -20,14 +27,21 @@ export function sphereBatch(gl, data) {
         gl.vertexAttribPointer(location, size, gl.FLOAT, false, floatsPerSphere*4, offset*4);
         gl.vertexAttribDivisor(location, 1);
     }
-    function draw(instances = data) {
+    let instanceCount = data ? data.length / floatsPerSphere : 0;
+    function drawBuffered() {
+        if (!instanceCount) return;
         gl.bindVertexArray(layout);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instanceCount);
+    }
+    function draw(instances = data) {
+        instanceCount = instances.length / floatsPerSphere;
         if (instances !== data) {
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(gl.ARRAY_BUFFER, instances, gl.DYNAMIC_DRAW);
         }
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances.length / floatsPerSphere);
+        drawBuffered();
     }
+    draw.replay = drawBuffered;
     draw.upload = instances => {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferSubData(gl.ARRAY_BUFFER,0,instances);
@@ -37,7 +51,7 @@ export function sphereBatch(gl, data) {
 
 export async function createRenderer(canvas, scenery, nucleusRadius) {
     const gl = canvas.getContext("webgl2", {antialias:false});
-    if (!gl) throw Error("WebGL2 no está disponible. Revisa la aceleración gráfica.");
+    if (!gl) throw Error(translate("WebGL2 unavailable. Check graphics acceleration."));
     const spheres = await compileProgram(gl, "sphere");
     const envelope = await compileProgram(gl, "envelope");
     gl.useProgram(envelope.program);

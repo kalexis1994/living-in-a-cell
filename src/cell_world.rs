@@ -1,8 +1,52 @@
 use crate::morphology::{Boundary, Variation};
 // Spatial landmarks for the cell explorer, in nanometers.
-// Only the DNA inspector currently has atomic coordinates.
+// Local chromatin geometry is streamed separately from the landmark catalog.
 use glam::{Quat, Vec3, vec3};
 use std::f32::consts::TAU;
+use wasm_bindgen::prelude::*;
+const FLUID_LIMIT_NM: f32 = 2450.;
+
+#[wasm_bindgen]
+pub struct WorldScenery {
+    particles: Vec<f32>,
+    plasma: Boundary,
+    nuclear: Boundary,
+}
+
+#[wasm_bindgen]
+impl WorldScenery {
+    #[wasm_bindgen(constructor)]
+    pub fn new(seed: u32) -> Self {
+        Self {
+            particles: scenery(seed),
+            plasma: Boundary::new(seed, false),
+            nuclear: Boundary::new(seed, true),
+        }
+    }
+    pub fn visible_particles(&self, world: &crate::Explorer) -> Vec<f32> {
+        let eye = world.camera.position;
+        let mut visible = Vec::new();
+        for sphere in self.particles.chunks_exact(7) {
+            if eye.distance_squared(Vec3::from_slice(sphere)) < (FLUID_LIMIT_NM + sphere[3]).powi(2)
+            {
+                visible.extend_from_slice(sphere);
+            }
+        }
+        visible
+    }
+    pub fn surface_visible(&self, world: &crate::Explorer, nuclear: bool) -> bool {
+        let boundary = if nuclear { &self.nuclear } else { &self.plasma };
+        boundary.in_range(world.camera.position, FLUID_LIMIT_NM)
+    }
+    pub fn visit_organelle(&self, world: &mut crate::Explorer, name: &str) {
+        let (center, _) = viewpoint(name);
+        let distance = approach_distance(center, &self.particles);
+        world.camera.frame_dna(distance, false);
+        world.camera.position += center;
+        world.camera.pivot = center;
+        world.manual_speed = Some(18.);
+    }
+}
 pub const CELL_RADIUS: f32 = 10000.;
 pub const NUCLEUS_RADIUS: f32 = 3000.;
 pub const RIBOSOME: Vec3 = vec3(4200., 450., 1300.);
@@ -12,12 +56,30 @@ pub const NUCLEOLUS: Vec3 = vec3(-950., 680., -660.);
 pub fn viewpoint(destination: &str) -> (Vec3, f32) {
     match destination {
         "nucleus" => (Vec3::ZERO, 8300.),
-        "nucleolus" => (NUCLEOLUS, 1550.),
-        "mitochondrion" => (MITOCHONDRION, 2100.),
-        "ribosome" => (RIBOSOME, 46.),
+        "nucleolus" => (NUCLEOLUS, 508.),
+        "mitochondrion" => (MITOCHONDRION, 260.),
+        "ribosome" => (RIBOSOME, 29.),
         "molecule" => (Vec3::ZERO, 8.4),
         _ => (Vec3::ZERO, 28300.),
     }
+}
+
+// Place the eye just beyond the nearest surface along the preset's axis.
+// Inflating each sphere also keeps off-axis bumps clear of the camera.
+pub fn approach_distance(center: Vec3, spheres: &[f32]) -> f32 {
+    let extent = if center == NUCLEOLUS { 530. } else { 1050. };
+    spheres
+        .chunks_exact(7)
+        .filter_map(|row| {
+            let offset = Vec3::from_slice(row) - center;
+            if offset.length_squared() > extent * extent {
+                return None;
+            }
+            let clearance = row[3] + 15.;
+            let discriminant = clearance * clearance - offset.truncate().length_squared();
+            (discriminant >= 0.).then(|| offset.z + discriminant.sqrt())
+        })
+        .fold(0., f32::max)
 }
 
 fn direction(index: i32, count: i32) -> Vec3 {
@@ -105,26 +167,6 @@ pub fn scenery(seed: u32) -> Vec<f32> {
             }
         }
     }
-    // Curved peripheral chromatin domains, separate from the inspectable fragment.
-    for index in 0..26 {
-        let normal = direction(index, 26);
-        let tangent = Quat::from_axis_angle(normal, random.between(0., TAU))
-            * normal.any_orthonormal_vector();
-        let offset = random.between(0., TAU);
-        let frequency = random.between(0.4, 0.8);
-        let across = normal.cross(tangent);
-        for bead in 0..112 {
-            let phase = bead as f32 * 0.17;
-            let center = normal * (2060. + 295. * (phase * 0.9 + offset).sin())
-                + tangent * (phase - 9.) * 125.
-                + across * 280. * (phase * frequency - offset).cos();
-            if center.truncate().length() > 690. && (center - NUCLEOLUS).truncate().length() > 680.
-            {
-                scene.add(center, random.between(46., 73.), 0x8269ba);
-            }
-        }
-    }
-
     scene.mitochondrion(MITOCHONDRION, Quat::from_rotation_z(0.43), &mut random);
     let mut occupied = vec![(MITOCHONDRION, 1150.), (RIBOSOME, 130.)];
     for index in 0..205 {
@@ -197,6 +239,46 @@ pub fn translation(seconds: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn organelle_arrivals_preserve_clearance_across_seeds() {
+        for seed in [0, 17, 314159] {
+            let spheres = scenery(seed);
+            for center in [NUCLEOLUS, MITOCHONDRION] {
+                let eye = center + Vec3::Z * approach_distance(center, &spheres);
+                let gap = spheres
+                    .chunks_exact(7)
+                    .map(|row| Vec3::from_slice(row).distance(eye) - row[3])
+                    .fold(f32::INFINITY, f32::min);
+                assert!((gap - 15.).abs() < 0.002, "Clearance {gap} nm");
+            }
+        }
+    }
+    #[test]
+    fn distant_cell_submits_no_geometry_and_nearby_surfaces_return() {
+        let mut camera = crate::Explorer::new();
+        assert!(
+            include_str!("../web/shaders/fluid.glsl")
+                .contains(&format!("fluidLimit={FLUID_LIMIT_NM}."))
+        );
+        for seed in [17, 314159] {
+            let scene = WorldScenery::new(seed);
+            camera.destination("cell");
+            assert!(scene.visible_particles(&camera).is_empty());
+            for nuclear in [true, false] {
+                camera.destination("cell");
+                assert!(!scene.surface_visible(&camera, nuclear));
+                camera.visit_surface(seed, nuclear);
+                assert!(scene.surface_visible(&camera, nuclear));
+            }
+            scene.visit_organelle(&mut camera, "mitochondrion");
+            let particles = scene.visible_particles(&camera);
+            assert!(!particles.is_empty());
+            assert!(particles.len() < scene.particles.len());
+            assert!(particles.chunks_exact(7).all(|s| {
+                camera.camera.position.distance(Vec3::from_slice(s)) - s[3] <= FLUID_LIMIT_NM
+            }));
+        }
+    }
     #[test]
     fn seeded_shapes_are_repeatable() {
         assert_eq!(scenery(17), scenery(17));

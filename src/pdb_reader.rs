@@ -9,36 +9,36 @@ fn read_record(record: &str) -> Result<(Atom, Base), String> {
         record
             .get(start..end)
             .map(str::trim)
-            .ok_or("Registro ATOM incompleto")
+            .ok_or("Incomplete ATOM record")
     };
     let coordinate = |start| {
         field(start, start + 8)?
             .parse::<f32>()
-            .map_err(|_| "Coordenada inválida")
+            .map_err(|_| "Invalid coordinate")
     };
     let position = vec3(coordinate(30)?, coordinate(38)?, coordinate(46)?) * ANGSTROM_IN_NM;
     if !position.is_finite() {
-        return Err("Coordenada no finita".into());
+        return Err("Non-finite coordinate".into());
     }
     let element = match field(76, 78)? {
         "C" => Element::Carbon,
         "O" => Element::Oxygen,
         "N" => Element::Nitrogen,
         "P" => Element::Phosphorus,
-        other => return Err(format!("Elemento inesperado: {other}")),
+        other => return Err(format!("Unexpected element: {other}")),
     };
     let base = match field(17, 20)? {
         "DA" => Base::Adenine,
         "DC" => Base::Cytosine,
         "DG" => Base::Guanine,
         "DT" => Base::Thymine,
-        other => return Err(format!("Residuo inesperado: {other}")),
+        other => return Err(format!("Unexpected residue: {other}")),
     };
     let residue = ResidueId {
-        chain: field(21, 22)?.chars().next().ok_or("Falta cadena")?,
+        chain: field(21, 22)?.chars().next().ok_or("Missing chain")?,
         number: field(22, 26)?
             .parse()
-            .map_err(|_| "Número de residuo inválido")?,
+            .map_err(|_| "Invalid residue number")?,
     };
     let name = field(12, 16)?.to_owned();
     // PDB naming convention: bridging O3' and O5' belong to the sugar here.
@@ -49,7 +49,7 @@ fn read_record(record: &str) -> Result<(Atom, Base), String> {
     };
     let serial = field(6, 11)?
         .parse()
-        .map_err(|_| "Identificador de átomo inválido")?;
+        .map_err(|_| "Invalid atom identifier")?;
     Ok((
         Atom {
             serial,
@@ -70,7 +70,7 @@ pub fn read_dna(pdb: &str) -> Result<(Vec<Atom>, BTreeMap<char, Strand>), String
     for line in pdb.lines().filter(|line| line.starts_with("ATOM  ")) {
         let (atom, base) = read_record(line)?;
         if !serials.insert(atom.serial) {
-            return Err("Identificador de átomo duplicado".into());
+            return Err("Duplicate atom identifier".into());
         }
         let strand = strands.entry(atom.residue.chain).or_default();
         let nucleotide = strand
@@ -81,7 +81,7 @@ pub fn read_dna(pdb: &str) -> Result<(Vec<Atom>, BTreeMap<char, Strand>), String
                 groups: BTreeMap::new(),
             });
         if nucleotide.base != base {
-            return Err("Bases incompatibles en un mismo residuo".into());
+            return Err("Incompatible bases in one residue".into());
         }
         nucleotide
             .groups
@@ -91,7 +91,7 @@ pub fn read_dna(pdb: &str) -> Result<(Vec<Atom>, BTreeMap<char, Strand>), String
         atoms.push(atom);
     }
     if atoms.is_empty() {
-        return Err("El archivo no contiene átomos de ADN".into());
+        return Err("File contains no DNA atoms".into());
     }
     Ok((atoms, strands))
 }

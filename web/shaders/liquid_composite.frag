@@ -15,14 +15,14 @@ void main(){
         vec2 flow=sin(uv.yx*29.+time*.7+sin(uv*17.-time*.55));
         vec2 pitch=vec2(1./float(textureSize(nearby,0).x),1./float(textureSize(nearby,0).y));
         vec2 shift=flow*3.5*fog*pitch;
-        vec2 radius=pitch*3.*fog;
+        vec2 radius=pitch*(3.+7.*fog*fog)*fog;
         vec4 blurred=vec4(0.);
         float sum=0.;
         for(int i=0;i<6;i++){
             float angle=float(i)*2.4;
             vec2 delta=radius*vec2(cos(angle),sin(angle))*sqrt(float(i)*.34);
             vec4 sampleColor=texture(nearby,uv+shift+delta);
-            float weight=1.-smoothstep(.15,.55,abs(sampleColor.a-local.a));
+            float weight=1.-smoothstep(.22,.68,abs(sampleColor.a-local.a));
             blurred+=sampleColor*weight;
             sum+=weight;
         }

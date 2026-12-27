@@ -1,13 +1,14 @@
+import {translate} from "./localization.js";
 import {compileProgram} from "./renderer.js";
 import {uploadField} from "./molecular_field_renderer.js";
 
 export async function nucleotideRenderer(canvas,scene){
     const gl=canvas.getContext("webgl2",{antialias:false});
-    if(!gl)throw Error("Se requiere WebGL2");
+    if(!gl)throw Error(translate("WebGL2 required"));
     const response=await fetch("structures/nucleotide_fields.bin");
     const baked=await response.arrayBuffer();
     const fieldSize=scene.side()**3*6;
-    if(!response.ok || baked.byteLength!==fieldSize*scene.groups())throw Error("Faltan los campos precalculados. Ejecutá build.ps1.");
+    if(!response.ok || baked.byteLength!==fieldSize*scene.groups())throw Error(translate("Missing precomputed fields. Run build.ps1."));
     async function program(name){
         const shader=await compileProgram(gl,name);
         const locations=new Map();

@@ -10,8 +10,13 @@ flat out vec3 color;
 flat out float radius;
 flat out int atom;
 out vec3 direction;
+#include "fluid.glsl"
 void main(){
     center=(view*vec4(sphere.xyz,1.)).xyz;
+    if(length(center)>fluidLimit+sphere.w){
+        gl_Position=vec4(2.,2.,2.,1.);
+        return;
+    }
     color=tint;
     radius=sphere.w;
     atom=firstAtom+gl_InstanceID;

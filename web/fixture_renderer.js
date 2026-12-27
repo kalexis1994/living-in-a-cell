@@ -1,9 +1,10 @@
+import {translate} from "./localization.js";
 import {compileProgram} from "./renderer.js";
 import {molecularRenderer} from "./molecular_field_renderer.js";
 
 export async function fixtureRenderer(canvas,template) {
     const gl=canvas.getContext("webgl2",{antialias:false,alpha:true});
-    if (!gl) throw Error("El laboratorio requiere WebGL2");
+    if (!gl) throw Error(translate("The lab requires WebGL2"));
     const shader=await compileProgram(gl,"fixture");
     gl.useProgram(shader.program);
     gl.enable(gl.DEPTH_TEST);

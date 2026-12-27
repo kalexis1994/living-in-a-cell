@@ -1,0 +1,21 @@
+{
+  "format_version":"2.1",
+  "name":"synthetic_endosomes",
+  "randomness_seed":742470,
+  "units":"nm",
+  "bounding_box":[[-10000,-10000,-10000],[10000,10000,10000]],
+  "objects":{
+    "cell_shell":{"type":"mesh","representations":{"mesh":{"format":"builtin_sphere","radius":10000,"center":[0,0,0]}}},
+    "nuclear_shell":{"type":"mesh","representations":{"mesh":{"format":"builtin_sphere","radius":3000,"center":[0,0,0]}}},
+    "vesicle":{"type":"single_sphere","radius":100},
+    "endosome":{"inherit":"vesicle","packing_mode":"gradient","gradient":"nucleus_gradient"}
+  },
+  "composition":{
+    "bounding_area":{"regions":{"interior":["membrane"]}},
+    "membrane":{"object":"cell_shell","count":1,"regions":{"interior":["nucleus",{"object":"endosome","count":176}]}},
+    "nucleus":{"object":"nuclear_shell","count":1,"regions":{"interior":[]}}
+  },
+  "gradients":{
+    "nucleus_gradient":{"mode":"surface","mode_settings":{"object":"nucleus","scale_to_next_surface":false},"weight_mode":"exponential","weight_mode_settings":{"decay_length":0.1},"pick_mode":"linear","reversed":false,"invert":null}
+  }
+}

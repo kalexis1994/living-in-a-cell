@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Apertura del ADN · Laboratorio</title>
+<title>DNA opening · Laboratory</title>
 <link rel="stylesheet" href="lab.css">
 <style>
 #split{background:linear-gradient(to right,transparent 49.92%,#ffffff88 50%,transparent 50.08%)}
@@ -14,43 +14,43 @@
 h1{font-size:24px}
 #stop{width:100%}
 </style>
-<canvas aria-label="Doble hélice de cien pares de bases"></canvas>
-<div id="split" hidden><span>Impostores</span><span>SDF por nucleótido</span></div>
-<header><a href="./lab.html">← Laboratorio procedural</a><a href="chromatin.html">Cromatina y nucleosomas →</a><button id="hide">Paneles · H</button></header>
+<canvas aria-label="Hundred-base-pair double helix"></canvas>
+<div id="split" hidden><span>Impostors</span><span>Nucleotide SDF</span></div>
+<header><a href="./lab.html">← Procedural lab</a><a href="chromatin.html">Chromatin and nucleosomes →</a><button id="hide">Panels · H</button></header>
 <main class="panel">
-<small>100 PARES DE BASES</small>
-<h1>Apertura del ADN</h1>
+<small>100 BASE PAIRS</small>
+<h1>DNA opening</h1>
 <fieldset id="controls">
-<label>Técnica · T<select id="technique"><option value="sdf">SDF por unidad</option><option value="cpk">Impostores</option><option value="split">Vista dividida</option></select></label>
-<label>Movimiento<select id="motion"><option value="auto">Recorrido</option><option value="hold">Mantener abierto</option><option value="close">Cerrar</option></select></label>
-<label for="site">Centro de apertura <b id="pair"></b></label>
+<label>Technique · T<select id="technique"><option value="sdf">SDF per unit</option><option value="cpk">Impostors</option><option value="split">Split view</option></select></label>
+<label>Motion<select id="motion"><option value="auto">Traverse</option><option value="hold">Hold open</option><option value="close">Close</option></select></label>
+<label for="site">Opening center <b id="pair"></b></label>
 <input type="range" id="site" min="1" max="100" value="50">
-<button id="pause">Pausar · Espacio</button>
-<button id="reset">Recentrar cámara · R</button>
-<button id="run">Comparar SDF e impostores</button>
+<button id="pause">Pause · Space</button>
+<button id="reset">Recenter camera · R</button>
+<button id="run">Compare SDF and impostors</button>
 </fieldset>
-<button id="stop" hidden>Cancelar prueba</button>
-<p>Modelo educativo de apertura y torsión local. Cada nucleótido se mueve como una pieza rígida. El tiempo de reproducción es ilustrativo.</p>
+<button id="stop" hidden>Cancel test</button>
+<p>Educational model of local opening and twist. Each nucleotide moves as a rigid body. Playback time is illustrative.</p>
 </main>
 <aside class="panel">
-<small>RENDIMIENTO EN VIVO</small>
+<small>LIVE PERFORMANCE</small>
 <h2 id="fps">— FPS</h2>
 <dl>
-<div><dt>GPU mediana</dt><dd id="gpu">—</dd></div>
-<div><dt>Cuadro p95</dt><dd id="p95">—</dd></div>
-<div><dt>Física y poses</dt><dd id="cpu">—</dd></div>
-<div><dt>Geometría</dt><dd id="geometry">—</dd></div>
-<div><dt>Campos precalculados</dt><dd id="memory">—</dd></div>
+<div><dt>Median GPU</dt><dd id="gpu">—</dd></div>
+<div><dt>Frame p95</dt><dd id="p95">—</dd></div>
+<div><dt>Physics and poses</dt><dd id="cpu">—</dd></div>
+<div><dt>Geometry</dt><dd id="geometry">—</dd></div>
+<div><dt>Precomputed fields</dt><dd id="memory">—</dd></div>
 </dl>
-<small>TORSIÓN ENTRE PARES</small>
+<small>TWIST BETWEEN PAIRS</small>
 <h2 id="angle">—</h2>
 <p id="state"></p>
-<p>Referencia en reposo de 34,3° por paso. La lectura corresponde al paso junto al centro de apertura.</p>
+<p>Resting reference of 34.3° per step. The reading is taken next to the opening center.</p>
 </aside>
 <div id="aim"></div>
-<footer><div id="progress"></div><div id="identity"></div><b id="speed"></b><div>Clic para volar e identificar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera</div></footer>
-<dialog><h2>Apertura y cierre · 100 pares</h2><div id="report"></div><button id="close">Volver al vuelo</button></dialog>
-<output>Cargando campos precalculados…</output>
+<footer><div id="progress"></div><div id="identity"></div><b id="speed"></b><div>Click to fly and pick · WASD + Q/E · Wheel for speed · Shift ×3 · Esc releases</div></footer>
+<dialog><h2>Opening and closing · 100 pairs</h2><div id="report"></div><button id="close">Return to flight</button></dialog>
+<output>Loading precomputed fields…</output>
 <script type="module" src="nucleotide_lab.js"></script>
 </html>
 

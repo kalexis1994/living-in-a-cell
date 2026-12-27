@@ -12,7 +12,7 @@ Elige población, presupuesto y materia. El botón Comparar ejecuta nueve recorr
 
 ## Explorar la célula
 
-Desde esta carpeta ejecuta en PowerShell `python -m http.server 8765 --bind 127.0.0.1 --directory web`. Abre http://127.0.0.1:8765/ con WebGL2. El módulo compilado viene incluido. Ctrl+C detiene el servidor iniciado en esa terminal.
+Run `python serve.py` from this directory and open http://127.0.0.1:8765/ with WebGL2. The development server disables caching so the browser loads matching shaders, JavaScript and WebAssembly after each rebuild. Use `--port 8766` if the default port is occupied. Press Ctrl+C to stop the server.
 
 La vista inicial representa una célula humana nucleada genérica de unos 20 µm con un núcleo de unos 6 µm. Son dimensiones elegidas para esta demostración. El núcleo, la cromatina periférica, el nucléolo, las mitocondrias y el ribosoma son aproximaciones visuales procedurales. El ciclo del ribosoma es ilustrativo e independiente del ADN. La cámara recorre un espacio común en nm y los marcadores inferiores ofrecen encuadres opcionales. Las membranas son atravesables.
 

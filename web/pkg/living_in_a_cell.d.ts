@@ -4,7 +4,15 @@
 export class ChromatinArm {
     free(): void;
     [Symbol.dispose](): void;
+    active_atoms(): number;
+    active_cores(): number;
+    active_exits(): Float32Array;
+    advance_thermal(world: Explorer, seconds: number, temperature: number): boolean;
+    advance_unwrapping(world: Explorer, seconds: number, thermal: boolean): boolean;
+    atomic_offsets(): Float32Array;
     block_size(): number;
+    breathing_metrics(world: Explorer): Float32Array;
+    centromere_index(): number;
     count(): number;
     /**
      * Trilinear splats of core centers, 16 nm cells. Only optical density
@@ -13,14 +21,25 @@ export class ChromatinArm {
     density(): Uint8Array;
     density_horizon(): number;
     describe(index: number): string;
+    displacement(offset: number): number;
     fiber_density(world: Explorer, isolated: boolean, aspect: number, dna_only: boolean): Float32Array;
     focus(world: Explorer, near: boolean): void;
     focus_index(): number;
     fog_horizon(): number;
+    linker_metrics(offset: number): Float32Array;
     locate(world: Explorer, offset: number, distance: number): void;
-    constructor(pdb: string);
+    locate_breathing(world: Explorer): void;
+    locate_linker(world: Explorer, offset: number): void;
+    locate_neighbors(world: Explorer): void;
+    locate_tail(world: Explorer): void;
+    static new(pdb: string): ChromatinArm;
     placements(world: Explorer, isolated: boolean, aspect: number): Float32Array;
+    reset_thermal(): void;
+    select_exit(index: number): void;
+    set_spontaneous(enabled: boolean): void;
+    set_unwrapping(pairs: number): void;
     template(): Float32Array;
+    constructor(pdb: string, seed: number);
 }
 
 export class DnaStructure {
@@ -45,6 +64,28 @@ export class DnaStructure {
     updated_segment(index: number): boolean;
 }
 
+export class EndosomeField {
+    free(): void;
+    [Symbol.dispose](): void;
+    average_distance(): number;
+    container_shadows(): Float32Array;
+    count(): number;
+    diameter(): number;
+    distance_bins(): Uint32Array;
+    static hela(seed: number, uniform: boolean): EndosomeField;
+    localize(world: Explorer, membrane: PlasmaMembrane, time: number): number;
+    nearest(world: Explorer): number;
+    constructor(seed: number | null | undefined, uniform: boolean);
+    outside_region(world: Explorer): boolean;
+    reference_bins(): Uint32Array;
+    static region_mesh(nucleus: boolean): Int16Array;
+    registered(): boolean;
+    requested(): number;
+    seed(): number;
+    vesicle_shadows(world: Explorer, time: number, aspect: number, focal: number): Float32Array;
+    visit(world: Explorer, index: number, view: number, time: number): void;
+}
+
 export class Explorer {
     free(): void;
     [Symbol.dispose](): void;
@@ -53,6 +94,7 @@ export class Explorer {
     advance(right: number, up: number, forward: number, seconds: number, fast: boolean): Float32Array;
     automatic_speed(): void;
     cell_radius(): number;
+    collective_phase(time: number): Float32Array;
     destination(name: string): void;
     distance(): number;
     effective_speed(boost: boolean): number;
@@ -70,10 +112,38 @@ export class Explorer {
     scenery(): Float32Array;
     speed_is_manual(): boolean;
     surface(seed: number, nuclear: boolean): Float32Array;
+    thermal_ranges(): Float32Array;
     translation(seconds: number): Float32Array;
     visit(station: number): void;
-    world_scenery(seed: number): Float32Array;
+    visit_membrane_profile(seed: number): void;
+    visit_surface(seed: number, nuclear: boolean): void;
+    world_eye(): Float32Array;
     world_view(): Float32Array;
+}
+
+export class NuclearGenome {
+    free(): void;
+    [Symbol.dispose](): void;
+    atomic_offsets(): Float32Array;
+    block_size(): number;
+    bond_instances(): Float32Array;
+    copy_count(): number;
+    copy_seed(copy: number): number;
+    density(): Uint8Array;
+    density_horizon(): number;
+    fiber_density(world: Explorer): Float32Array;
+    fog_horizon(): number;
+    constructor(seed: number, pdb: string);
+    placements(world: Explorer, aspect: number, focal: number): Float32Array;
+    resident_count(): number;
+    set_continuous_surface(enabled: boolean): void;
+    set_gpu_motion(enabled: boolean): void;
+    set_time(time: number): void;
+    template(): Float32Array;
+    thermal_modes(): Float32Array;
+    total_count(): number;
+    visit_copy(world: Explorer, copy: number): void;
+    volume_width(): number;
 }
 
 export class NucleotideScene {
@@ -90,6 +160,22 @@ export class NucleotideScene {
     template(index: number): Float32Array;
     tick(seconds: number, site: number, drive: boolean, world: Explorer): void;
     twist(site: number): number;
+}
+
+export class PlasmaMembrane {
+    free(): void;
+    [Symbol.dispose](): void;
+    atom_horizon(): number;
+    bond_instances(): Float32Array;
+    density_horizon(): number;
+    density_samples(): Float32Array;
+    load_hela_patch(): Float32Array;
+    constructor(seed: number);
+    particles(world: Explorer, time: number, aspect: number, focal: number): Float32Array;
+    patch_elevation(world: Explorer): number | undefined;
+    set_continuous_surface(enabled: boolean): void;
+    set_gpu_motion(enabled: boolean): void;
+    thermal_modes(): Float32Array;
 }
 
 export class ProceduralGrid {
@@ -114,6 +200,15 @@ export class ProceduralGrid {
     set_focal_pixels(pixels: number): void;
 }
 
+export class WorldScenery {
+    free(): void;
+    [Symbol.dispose](): void;
+    constructor(seed: number);
+    surface_visible(world: Explorer, nuclear: boolean): boolean;
+    visible_particles(world: Explorer): Float32Array;
+    visit_organelle(world: Explorer, name: string): void;
+}
+
 export function detail_catalog(template: Float32Array): Float32Array;
 
 export function molecular_field(atoms: Float32Array, side: number): Uint8Array;
@@ -123,19 +218,56 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_chromatinarm_free: (a: number, b: number) => void;
+    readonly chromatinarm_active_atoms: (a: number) => number;
+    readonly chromatinarm_active_cores: (a: number) => number;
+    readonly chromatinarm_active_exits: (a: number) => [number, number];
+    readonly chromatinarm_advance_thermal: (a: number, b: number, c: number, d: number) => number;
+    readonly chromatinarm_advance_unwrapping: (a: number, b: number, c: number, d: number) => number;
+    readonly chromatinarm_atomic_offsets: (a: number) => [number, number];
     readonly chromatinarm_block_size: (a: number) => number;
+    readonly chromatinarm_breathing_metrics: (a: number, b: number) => [number, number];
+    readonly chromatinarm_centromere_index: (a: number) => number;
     readonly chromatinarm_count: (a: number) => number;
     readonly chromatinarm_density: (a: number) => [number, number];
     readonly chromatinarm_density_horizon: (a: number) => number;
     readonly chromatinarm_describe: (a: number, b: number) => [number, number];
+    readonly chromatinarm_displacement: (a: number, b: number) => number;
     readonly chromatinarm_fiber_density: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly chromatinarm_focus: (a: number, b: number, c: number) => void;
     readonly chromatinarm_focus_index: (a: number) => number;
     readonly chromatinarm_fog_horizon: (a: number) => number;
+    readonly chromatinarm_linker_metrics: (a: number, b: number) => [number, number];
     readonly chromatinarm_locate: (a: number, b: number, c: number, d: number) => void;
+    readonly chromatinarm_locate_breathing: (a: number, b: number) => void;
+    readonly chromatinarm_locate_linker: (a: number, b: number, c: number) => void;
+    readonly chromatinarm_locate_neighbors: (a: number, b: number) => void;
+    readonly chromatinarm_locate_tail: (a: number, b: number) => void;
     readonly chromatinarm_new: (a: number, b: number) => [number, number, number];
     readonly chromatinarm_placements: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly chromatinarm_reset_thermal: (a: number) => void;
+    readonly chromatinarm_select_exit: (a: number, b: number) => void;
+    readonly chromatinarm_set_spontaneous: (a: number, b: number) => void;
+    readonly chromatinarm_set_unwrapping: (a: number, b: number) => void;
     readonly chromatinarm_template: (a: number) => [number, number];
+    readonly chromatinarm_with_seed: (a: number, b: number, c: number) => [number, number, number];
+    readonly __wbg_endosomefield_free: (a: number, b: number) => void;
+    readonly endosomefield_average_distance: (a: number) => number;
+    readonly endosomefield_container_shadows: (a: number) => [number, number];
+    readonly endosomefield_count: (a: number) => number;
+    readonly endosomefield_diameter: (a: number) => number;
+    readonly endosomefield_distance_bins: (a: number) => [number, number];
+    readonly endosomefield_hela: (a: number, b: number) => number;
+    readonly endosomefield_localize: (a: number, b: number, c: number, d: number) => number;
+    readonly endosomefield_nearest: (a: number, b: number) => number;
+    readonly endosomefield_new: (a: number, b: number) => number;
+    readonly endosomefield_outside_region: (a: number, b: number) => number;
+    readonly endosomefield_reference_bins: (a: number) => [number, number];
+    readonly endosomefield_region_mesh: (a: number) => [number, number];
+    readonly endosomefield_registered: (a: number) => number;
+    readonly endosomefield_requested: (a: number) => number;
+    readonly endosomefield_seed: (a: number) => number;
+    readonly endosomefield_vesicle_shadows: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly endosomefield_visit: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly __wbg_dnastructure_free: (a: number, b: number) => void;
     readonly dnastructure_active_pairs: (a: number) => number;
     readonly dnastructure_describe: (a: number, b: number) => [number, number, number, number];
@@ -154,19 +286,10 @@ export interface InitOutput {
     readonly dnastructure_tick: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly dnastructure_twist_profile: (a: number) => [number, number];
     readonly dnastructure_updated_segment: (a: number, b: number) => number;
-    readonly __wbg_nucleotidescene_free: (a: number, b: number) => void;
-    readonly nucleotidescene_bound: (a: number) => number;
-    readonly nucleotidescene_copies: (a: number, b: number) => number;
-    readonly nucleotidescene_describe: (a: number, b: number) => [number, number, number, number];
-    readonly nucleotidescene_groups: (a: number) => number;
-    readonly nucleotidescene_new: () => [number, number, number];
-    readonly nucleotidescene_poses: (a: number, b: number) => [number, number];
-    readonly nucleotidescene_side: (a: number) => number;
-    readonly nucleotidescene_suspended: (a: number) => number;
-    readonly nucleotidescene_template: (a: number, b: number) => [number, number];
-    readonly nucleotidescene_tick: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly nucleotidescene_twist: (a: number, b: number) => number;
+    readonly detail_catalog: (a: number, b: number) => [number, number];
     readonly __wbg_proceduralgrid_free: (a: number, b: number) => void;
+    readonly __wbg_worldscenery_free: (a: number, b: number) => void;
+    readonly molecular_field: (a: number, b: number, c: number) => [number, number];
     readonly proceduralgrid_constrain: (a: number, b: number) => void;
     readonly proceduralgrid_evictions: (a: number) => number;
     readonly proceduralgrid_fog_horizon: (a: number) => number;
@@ -181,14 +304,18 @@ export interface InitOutput {
     readonly proceduralgrid_route: (a: number, b: number, c: number) => void;
     readonly proceduralgrid_select: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly proceduralgrid_set_focal_pixels: (a: number, b: number) => void;
-    readonly molecular_field: (a: number, b: number, c: number) => [number, number];
+    readonly worldscenery_new: (a: number) => number;
+    readonly worldscenery_surface_visible: (a: number, b: number, c: number) => number;
+    readonly worldscenery_visible_particles: (a: number, b: number) => [number, number];
+    readonly worldscenery_visit_organelle: (a: number, b: number, c: number, d: number) => void;
     readonly __wbg_explorer_free: (a: number, b: number) => void;
-    readonly detail_catalog: (a: number, b: number) => [number, number];
+    readonly __wbg_plasmamembrane_free: (a: number, b: number) => void;
     readonly explorer_activity: (a: number, b: number) => [number, number];
     readonly explorer_adjust_speed: (a: number, b: number) => void;
     readonly explorer_advance: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly explorer_automatic_speed: (a: number) => void;
     readonly explorer_cell_radius: (a: number) => number;
+    readonly explorer_collective_phase: (a: number, b: number) => [number, number];
     readonly explorer_destination: (a: number, b: number, c: number) => void;
     readonly explorer_distance: (a: number) => number;
     readonly explorer_effective_speed: (a: number, b: number) => number;
@@ -206,10 +333,57 @@ export interface InitOutput {
     readonly explorer_scenery: (a: number) => [number, number];
     readonly explorer_speed_is_manual: (a: number) => number;
     readonly explorer_surface: (a: number, b: number, c: number) => [number, number];
+    readonly explorer_thermal_ranges: (a: number) => [number, number];
     readonly explorer_translation: (a: number, b: number) => [number, number];
     readonly explorer_visit: (a: number, b: number) => void;
-    readonly explorer_world_scenery: (a: number, b: number) => [number, number];
+    readonly explorer_visit_membrane_profile: (a: number, b: number) => void;
+    readonly explorer_visit_surface: (a: number, b: number, c: number) => void;
+    readonly explorer_world_eye: (a: number) => [number, number];
     readonly explorer_world_view: (a: number) => [number, number];
+    readonly plasmamembrane_atom_horizon: (a: number) => number;
+    readonly plasmamembrane_bond_instances: (a: number) => [number, number];
+    readonly plasmamembrane_density_horizon: (a: number) => number;
+    readonly plasmamembrane_density_samples: (a: number) => [number, number];
+    readonly plasmamembrane_load_hela_patch: (a: number) => [number, number];
+    readonly plasmamembrane_new: (a: number) => number;
+    readonly plasmamembrane_particles: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly plasmamembrane_patch_elevation: (a: number, b: number) => number;
+    readonly plasmamembrane_set_continuous_surface: (a: number, b: number) => void;
+    readonly plasmamembrane_set_gpu_motion: (a: number, b: number) => void;
+    readonly plasmamembrane_thermal_modes: (a: number) => [number, number];
+    readonly __wbg_nucleargenome_free: (a: number, b: number) => void;
+    readonly __wbg_nucleotidescene_free: (a: number, b: number) => void;
+    readonly nucleargenome_atomic_offsets: (a: number) => [number, number];
+    readonly nucleargenome_block_size: (a: number) => number;
+    readonly nucleargenome_bond_instances: (a: number) => [number, number];
+    readonly nucleargenome_copy_count: (a: number) => number;
+    readonly nucleargenome_copy_seed: (a: number, b: number) => number;
+    readonly nucleargenome_density: (a: number) => [number, number];
+    readonly nucleargenome_density_horizon: (a: number) => number;
+    readonly nucleargenome_fiber_density: (a: number, b: number) => [number, number];
+    readonly nucleargenome_fog_horizon: (a: number) => number;
+    readonly nucleargenome_new: (a: number, b: number, c: number) => [number, number, number];
+    readonly nucleargenome_placements: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly nucleargenome_resident_count: (a: number) => number;
+    readonly nucleargenome_set_continuous_surface: (a: number, b: number) => void;
+    readonly nucleargenome_set_gpu_motion: (a: number, b: number) => void;
+    readonly nucleargenome_set_time: (a: number, b: number) => void;
+    readonly nucleargenome_template: (a: number) => [number, number];
+    readonly nucleargenome_thermal_modes: (a: number) => [number, number];
+    readonly nucleargenome_total_count: (a: number) => number;
+    readonly nucleargenome_visit_copy: (a: number, b: number, c: number) => void;
+    readonly nucleargenome_volume_width: (a: number) => number;
+    readonly nucleotidescene_bound: (a: number) => number;
+    readonly nucleotidescene_copies: (a: number, b: number) => number;
+    readonly nucleotidescene_describe: (a: number, b: number) => [number, number, number, number];
+    readonly nucleotidescene_groups: (a: number) => number;
+    readonly nucleotidescene_new: () => [number, number, number];
+    readonly nucleotidescene_poses: (a: number, b: number) => [number, number];
+    readonly nucleotidescene_side: (a: number) => number;
+    readonly nucleotidescene_suspended: (a: number) => number;
+    readonly nucleotidescene_template: (a: number, b: number) => [number, number];
+    readonly nucleotidescene_tick: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly nucleotidescene_twist: (a: number, b: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

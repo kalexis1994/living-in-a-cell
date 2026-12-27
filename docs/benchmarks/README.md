@@ -115,3 +115,34 @@ La prueba en Rust verifica que la silueta siga recibiendo muestras a 48 y 78 nm 
 ### Luz de cámara
 
 En cromatina, L alterna entre la luz de cámara y el ambiente anterior. El foco está desplazado ligeramente hacia arriba y a la izquierda del ojo para dar relieve. El perfil angular cae suavemente entre unos 15° y 43° del eje de la mirada. La atenuación es 1 / (1 + (d / 15 nm)²), con un límite suave para los reflejos. El fluido y la silueta usan el mismo perfil angular. Es un recurso de visualización, sin simulación de dispersión física ni sombras proyectadas entre átomos. No cambia la selección, el tamaño ni el horizonte de descarte.
+
+## Fluctuaciones térmicas de los nucleosomas
+
+En [el bucle expuesto](http://localhost:8765/chromatin.html#bucle) y [la zona compacta](http://localhost:8765/chromatin.html#compacta) la tecla T alterna movimiento y reposo. Desactivar restablece la configuración inicial y la semilla. Espacio congela las posiciones y velocidades sin bloquear la cámara. La interfaz permite variar la temperatura de referencia entre 270 y 360 K y el tiempo de reproducción entre 0,25× y 2×. La gráfica muestra los últimos 120 cuadros del centro elegido en el selector y su distancia al reposo en nm. Al volar lejos de ese centro la lectura sigue referida al mismo nucleosoma.
+
+El modelo educativo usa cuerpos rígidos, con traslación y pequeñas rotaciones. Cada núcleo recibe impulsos gaussianos reproducibles mediante un generador propio derivado del índice estable y la semilla 17. El integrador usa pasos de 1/120 s de reproducción. Con fricción γ = 9 por segundo y paso h, la velocidad retenida se multiplica por exp(−γh). La desviación del impulso lineal es 1,55 nm/s multiplicada por la raíz de (1 − exp(−2γh)) T / 310 K. Para el impulso angular se aplica un factor 0,14 rad/nm. Se acoplan las traslaciones de los vecinos de cadena con coeficiente 18 s⁻². El retorno al reposo tiene coeficiente 24 (1 + 1,8 N) s⁻², donde N cuenta contactos de centros a menos de 20 nm en la geometría original, excluidos el propio núcleo y sus dos vecinos consecutivos. Las dos zonas usan la misma ley. Es una aproximación de confinamiento, sin respuesta global a choques ni parámetros experimentales de difusión.
+
+La proyección de las distancias entre extremos reparte los ajustes entre traslación y rotación. Se conserva el número original de pares de cada enlace. La química exacta de las uniones sigue fuera del modelo. El detalle atómico y la densidad intermedia comparten las poses. La sombra lejana permanece estática. Los núcleos se activan a 48 nm y se suspenden a 58 nm de la cámara, con revisión de la vecindad cada 2 nm de recorrido. Conservan el estado durante la suspensión. Aislar 1KX5 es un filtro visual y conserva las restricciones físicas.
+
+### Detalle atómico local
+
+[Cola de H3, cadena E](http://localhost:8765/chromatin.html#cola) abre la estructura [1KX5](https://www.rcsb.org/structure/1KX5) aislada. El selector Relieve compara la iluminación original y la difusión suavizada, con la misma profundidad y selección CPK. El acabado suave ensancha el lóbulo difuso y reduce el brillo especular. Ninguno implementa oclusión ambiental o una superficie de exclusión del solvente.
+
+El reloj de cada núcleo determina fases reproducibles de oscilación, con amplitud proporcional a la raíz de T/310 K. La vibración individual tiene una amplitud de entrada de 0,007 nm por eje a 310 K hasta 2,8 nm del ojo. Se atenúa hasta 4,8 nm y conserva una franja inmóvil de 0,45 nm para los contactos. Los extremos seleccionados de A, E, H, B y G se flexionan mediante rotaciones acumuladas sobre ejes N–CA de residuos pares, excluida la prolina. Su peso depende de la distancia al extremo y cae de 6 a 12 nm. Los tramos y frecuencias son elecciones visuales. La [movilidad de las colas de H3 y H4](https://pubmed.ncbi.nlm.nih.gov/24088044/) motiva la animación. Las trayectorias son ilustrativas.
+
+Las restricciones mecánicas usan separaciones de referencia entre 0,095 y 0,195 nm dentro de cada cadena del PDB o dentro de la plantilla de enlace generada. Son vecinos geométricos, sin asignación de órdenes de enlace. Una grilla de 0,40 nm busca contactos locales. La separación objetivo es el 94 % de la suma de radios, limitada dentro de cada cuerpo por la distancia inicial menos 0,004 nm. Se omiten vecinos internos a menos de 0,21 nm. Se alternan proyecciones de contacto y longitud y se termina priorizando la longitud. Los desplazamientos se calculan en Rust y se transfieren a WebGL por bloques de 128, manteniendo los índices del catálogo.
+
+La corrección actúa sobre posiciones locales sin transmitir impulsos a todo el brazo. Puede quedar penetración, especialmente donde el enlace recto sintético ya atraviesa la estructura. En la prueba de cinco uniones y diez instantes por unión la suma de déficits de distancia entre cuerpos en los pares detectados se redujo un 65 % respecto de las poses rígidas. La desviación máxima de longitud en esa prueba fue 0,00151 nm. El resultado depende del recorrido y del conjunto de contactos.
+
+### Comparación reproducible
+
+El botón Comparar FPS y movimiento ejecuta dos pasadas por condición, en orden sin/con/con/sin física en cada región. Usa un mundo temporal, conserva la cámara de vuelo y descarta el calentamiento. Cada pasada barre 1,4 nm a cada lado desde 13 nm de distancia durante 180 pasos de 1/60 s simulados, independientemente de la velocidad del visor. La prueba conserva la temperatura seleccionada. RMS es la raíz de la media de las distancias al reposo al cuadrado sobre cinco centros contiguos y todos los cuadros medidos. Las repeticiones usan la misma semilla para comparar tiempos, no son réplicas biológicas independientes.
+
+En Chrome a 1920 × 1080, con relieve suave, luz de cámara a su intensidad inicial y 310 K, se obtuvo lo siguiente.
+
+| Región | FPS en reposo | FPS con física | p95 con física | Física media por cuadro | RMS de cinco centros | Activos (mediana) |
+|---|---:|---:|---:|---:|---:|---:|
+| Bucle expuesto | 164,8 | 164,8 | 6,2 ms | 0,087 ms | 0,349 nm | 9 |
+| Compacta | 164,8 | 146,2 | 12,2 ms | 2,269 ms | 0,137 nm | 135 |
+
+El contador de FPS está cerca del refresco del monitor. Física mide el tiempo de CPU de la llamada a Rust, incluida la gestión de vecindad, sin GPU. Los tiempos son específicos de este equipo y estos trayectos. La relación de movimiento 2,54× es un resultado del modelo y la semilla, no una estimación experimental.

@@ -1,6 +1,12 @@
 /* @ts-self-types="./living_in_a_cell.d.ts" */
 
 export class ChromatinArm {
+    static __wrap(ptr) {
+        const obj = Object.create(ChromatinArm.prototype);
+        obj.__wbg_ptr = ptr;
+        ChromatinArmFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -14,8 +20,80 @@ export class ChromatinArm {
     /**
      * @returns {number}
      */
+    active_atoms() {
+        const ret = wasm.chromatinarm_active_atoms(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    active_cores() {
+        const ret = wasm.chromatinarm_active_cores(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    active_exits() {
+        const ret = wasm.chromatinarm_active_exits(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} seconds
+     * @param {number} temperature
+     * @returns {boolean}
+     */
+    advance_thermal(world, seconds, temperature) {
+        _assertClass(world, Explorer);
+        const ret = wasm.chromatinarm_advance_thermal(this.__wbg_ptr, world.__wbg_ptr, seconds, temperature);
+        return ret !== 0;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} seconds
+     * @param {boolean} thermal
+     * @returns {boolean}
+     */
+    advance_unwrapping(world, seconds, thermal) {
+        _assertClass(world, Explorer);
+        const ret = wasm.chromatinarm_advance_unwrapping(this.__wbg_ptr, world.__wbg_ptr, seconds, thermal);
+        return ret !== 0;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    atomic_offsets() {
+        const ret = wasm.chromatinarm_atomic_offsets(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
     block_size() {
         const ret = wasm.chromatinarm_block_size(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {Float32Array}
+     */
+    breathing_metrics(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.chromatinarm_breathing_metrics(this.__wbg_ptr, world.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    centromere_index() {
+        const ret = wasm.chromatinarm_centromere_index(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
@@ -60,6 +138,14 @@ export class ChromatinArm {
         }
     }
     /**
+     * @param {number} offset
+     * @returns {number}
+     */
+    displacement(offset) {
+        const ret = wasm.chromatinarm_displacement(this.__wbg_ptr, offset);
+        return ret;
+    }
+    /**
      * @param {Explorer} world
      * @param {boolean} isolated
      * @param {number} aspect
@@ -96,6 +182,16 @@ export class ChromatinArm {
         return ret;
     }
     /**
+     * @param {number} offset
+     * @returns {Float32Array}
+     */
+    linker_metrics(offset) {
+        const ret = wasm.chromatinarm_linker_metrics(this.__wbg_ptr, offset);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * @param {Explorer} world
      * @param {number} offset
      * @param {number} distance
@@ -105,18 +201,46 @@ export class ChromatinArm {
         wasm.chromatinarm_locate(this.__wbg_ptr, world.__wbg_ptr, offset, distance);
     }
     /**
-     * @param {string} pdb
+     * @param {Explorer} world
      */
-    constructor(pdb) {
+    locate_breathing(world) {
+        _assertClass(world, Explorer);
+        wasm.chromatinarm_locate_breathing(this.__wbg_ptr, world.__wbg_ptr);
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} offset
+     */
+    locate_linker(world, offset) {
+        _assertClass(world, Explorer);
+        wasm.chromatinarm_locate_linker(this.__wbg_ptr, world.__wbg_ptr, offset);
+    }
+    /**
+     * @param {Explorer} world
+     */
+    locate_neighbors(world) {
+        _assertClass(world, Explorer);
+        wasm.chromatinarm_locate_neighbors(this.__wbg_ptr, world.__wbg_ptr);
+    }
+    /**
+     * @param {Explorer} world
+     */
+    locate_tail(world) {
+        _assertClass(world, Explorer);
+        wasm.chromatinarm_locate_tail(this.__wbg_ptr, world.__wbg_ptr);
+    }
+    /**
+     * @param {string} pdb
+     * @returns {ChromatinArm}
+     */
+    static new(pdb) {
         const ptr0 = passStringToWasm0(pdb, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.chromatinarm_new(ptr0, len0);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
-        this.__wbg_ptr = ret[0];
-        ChromatinArmFinalization.register(this, this.__wbg_ptr, this);
-        return this;
+        return ChromatinArm.__wrap(ret[0]);
     }
     /**
      * @param {Explorer} world
@@ -131,6 +255,27 @@ export class ChromatinArm {
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
     }
+    reset_thermal() {
+        wasm.chromatinarm_reset_thermal(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} index
+     */
+    select_exit(index) {
+        wasm.chromatinarm_select_exit(this.__wbg_ptr, index);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_spontaneous(enabled) {
+        wasm.chromatinarm_set_spontaneous(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {number} pairs
+     */
+    set_unwrapping(pairs) {
+        wasm.chromatinarm_set_unwrapping(this.__wbg_ptr, pairs);
+    }
     /**
      * @returns {Float32Array}
      */
@@ -139,6 +284,21 @@ export class ChromatinArm {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * @param {string} pdb
+     * @param {number} seed
+     */
+    constructor(pdb, seed) {
+        const ptr0 = passStringToWasm0(pdb, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.chromatinarm_with_seed(ptr0, len0, seed);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        ChromatinArmFinalization.register(this, this.__wbg_ptr, this);
+        return this;
     }
 }
 if (Symbol.dispose) ChromatinArm.prototype[Symbol.dispose] = ChromatinArm.prototype.free;
@@ -344,6 +504,178 @@ export class DnaStructure {
 }
 if (Symbol.dispose) DnaStructure.prototype[Symbol.dispose] = DnaStructure.prototype.free;
 
+export class EndosomeField {
+    static __wrap(ptr) {
+        const obj = Object.create(EndosomeField.prototype);
+        obj.__wbg_ptr = ptr;
+        EndosomeFieldFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        EndosomeFieldFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_endosomefield_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    average_distance() {
+        const ret = wasm.endosomefield_average_distance(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    container_shadows() {
+        const ret = wasm.endosomefield_container_shadows(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    count() {
+        const ret = wasm.endosomefield_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    diameter() {
+        const ret = wasm.endosomefield_diameter(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    distance_bins() {
+        const ret = wasm.endosomefield_distance_bins(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} seed
+     * @param {boolean} uniform
+     * @returns {EndosomeField}
+     */
+    static hela(seed, uniform) {
+        const ret = wasm.endosomefield_hela(seed, uniform);
+        return EndosomeField.__wrap(ret);
+    }
+    /**
+     * @param {Explorer} world
+     * @param {PlasmaMembrane} membrane
+     * @param {number} time
+     * @returns {number}
+     */
+    localize(world, membrane, time) {
+        _assertClass(world, Explorer);
+        _assertClass(membrane, PlasmaMembrane);
+        const ret = wasm.endosomefield_localize(this.__wbg_ptr, world.__wbg_ptr, membrane.__wbg_ptr, time);
+        return ret;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {number}
+     */
+    nearest(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.endosomefield_nearest(this.__wbg_ptr, world.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number | null | undefined} seed
+     * @param {boolean} uniform
+     */
+    constructor(seed, uniform) {
+        const ret = wasm.endosomefield_new(isLikeNone(seed) ? Number.MAX_SAFE_INTEGER : (seed) >>> 0, uniform);
+        this.__wbg_ptr = ret;
+        EndosomeFieldFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {boolean}
+     */
+    outside_region(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.endosomefield_outside_region(this.__wbg_ptr, world.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    reference_bins() {
+        const ret = wasm.endosomefield_reference_bins(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {boolean} nucleus
+     * @returns {Int16Array}
+     */
+    static region_mesh(nucleus) {
+        const ret = wasm.endosomefield_region_mesh(nucleus);
+        var v1 = getArrayI16FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
+        return v1;
+    }
+    /**
+     * @returns {boolean}
+     */
+    registered() {
+        const ret = wasm.endosomefield_registered(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {number}
+     */
+    requested() {
+        const ret = wasm.endosomefield_requested(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    seed() {
+        const ret = wasm.endosomefield_seed(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} time
+     * @param {number} aspect
+     * @param {number} focal
+     * @returns {Float32Array}
+     */
+    vesicle_shadows(world, time, aspect, focal) {
+        _assertClass(world, Explorer);
+        const ret = wasm.endosomefield_vesicle_shadows(this.__wbg_ptr, world.__wbg_ptr, time, aspect, focal);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} index
+     * @param {number} view
+     * @param {number} time
+     */
+    visit(world, index, view, time) {
+        _assertClass(world, Explorer);
+        wasm.endosomefield_visit(this.__wbg_ptr, world.__wbg_ptr, index, view, time);
+    }
+}
+if (Symbol.dispose) EndosomeField.prototype[Symbol.dispose] = EndosomeField.prototype.free;
+
 export class Explorer {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -394,6 +726,16 @@ export class Explorer {
     cell_radius() {
         const ret = wasm.explorer_cell_radius(this.__wbg_ptr);
         return ret;
+    }
+    /**
+     * @param {number} time
+     * @returns {Float32Array}
+     */
+    collective_phase(time) {
+        const ret = wasm.explorer_collective_phase(this.__wbg_ptr, time);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * @param {string} name
@@ -528,6 +870,15 @@ export class Explorer {
         return v1;
     }
     /**
+     * @returns {Float32Array}
+     */
+    thermal_ranges() {
+        const ret = wasm.explorer_thermal_ranges(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * @param {number} seconds
      * @returns {Float32Array}
      */
@@ -545,10 +896,22 @@ export class Explorer {
     }
     /**
      * @param {number} seed
+     */
+    visit_membrane_profile(seed) {
+        wasm.explorer_visit_membrane_profile(this.__wbg_ptr, seed);
+    }
+    /**
+     * @param {number} seed
+     * @param {boolean} nuclear
+     */
+    visit_surface(seed, nuclear) {
+        wasm.explorer_visit_surface(this.__wbg_ptr, seed, nuclear);
+    }
+    /**
      * @returns {Float32Array}
      */
-    world_scenery(seed) {
-        const ret = wasm.explorer_world_scenery(this.__wbg_ptr, seed);
+    world_eye() {
+        const ret = wasm.explorer_world_eye(this.__wbg_ptr);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
@@ -564,6 +927,187 @@ export class Explorer {
     }
 }
 if (Symbol.dispose) Explorer.prototype[Symbol.dispose] = Explorer.prototype.free;
+
+export class NuclearGenome {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        NuclearGenomeFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_nucleargenome_free(ptr, 0);
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    atomic_offsets() {
+        const ret = wasm.nucleargenome_atomic_offsets(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    block_size() {
+        const ret = wasm.nucleargenome_block_size(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    bond_instances() {
+        const ret = wasm.nucleargenome_bond_instances(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    copy_count() {
+        const ret = wasm.nucleargenome_copy_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} copy
+     * @returns {number}
+     */
+    copy_seed(copy) {
+        const ret = wasm.nucleargenome_copy_seed(this.__wbg_ptr, copy);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    density() {
+        const ret = wasm.nucleargenome_density(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    density_horizon() {
+        const ret = wasm.nucleargenome_density_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {Float32Array}
+     */
+    fiber_density(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.nucleargenome_fiber_density(this.__wbg_ptr, world.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    fog_horizon() {
+        const ret = wasm.nucleargenome_fog_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @param {number} seed
+     * @param {string} pdb
+     */
+    constructor(seed, pdb) {
+        const ptr0 = passStringToWasm0(pdb, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nucleargenome_new(seed, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        NuclearGenomeFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} aspect
+     * @param {number} focal
+     * @returns {Float32Array}
+     */
+    placements(world, aspect, focal) {
+        _assertClass(world, Explorer);
+        const ret = wasm.nucleargenome_placements(this.__wbg_ptr, world.__wbg_ptr, aspect, focal);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    resident_count() {
+        const ret = wasm.nucleargenome_resident_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_continuous_surface(enabled) {
+        wasm.nucleargenome_set_continuous_surface(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_gpu_motion(enabled) {
+        wasm.nucleargenome_set_gpu_motion(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {number} time
+     */
+    set_time(time) {
+        wasm.nucleargenome_set_time(this.__wbg_ptr, time);
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    template() {
+        const ret = wasm.nucleargenome_template(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    thermal_modes() {
+        const ret = wasm.nucleargenome_thermal_modes(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    total_count() {
+        const ret = wasm.nucleargenome_total_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} copy
+     */
+    visit_copy(world, copy) {
+        _assertClass(world, Explorer);
+        wasm.nucleargenome_visit_copy(this.__wbg_ptr, world.__wbg_ptr, copy);
+    }
+    /**
+     * @returns {number}
+     */
+    volume_width() {
+        const ret = wasm.nucleargenome_volume_width(this.__wbg_ptr);
+        return ret;
+    }
+}
+if (Symbol.dispose) NuclearGenome.prototype[Symbol.dispose] = NuclearGenome.prototype.free;
 
 export class NucleotideScene {
     __destroy_into_raw() {
@@ -685,6 +1229,114 @@ export class NucleotideScene {
 }
 if (Symbol.dispose) NucleotideScene.prototype[Symbol.dispose] = NucleotideScene.prototype.free;
 
+export class PlasmaMembrane {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        PlasmaMembraneFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_plasmamembrane_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    atom_horizon() {
+        const ret = wasm.plasmamembrane_atom_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    bond_instances() {
+        const ret = wasm.plasmamembrane_bond_instances(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    density_horizon() {
+        const ret = wasm.plasmamembrane_density_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    density_samples() {
+        const ret = wasm.plasmamembrane_density_samples(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    load_hela_patch() {
+        const ret = wasm.plasmamembrane_load_hela_patch(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} seed
+     */
+    constructor(seed) {
+        const ret = wasm.plasmamembrane_new(seed);
+        this.__wbg_ptr = ret;
+        PlasmaMembraneFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {number} time
+     * @param {number} aspect
+     * @param {number} focal
+     * @returns {Float32Array}
+     */
+    particles(world, time, aspect, focal) {
+        _assertClass(world, Explorer);
+        const ret = wasm.plasmamembrane_particles(this.__wbg_ptr, world.__wbg_ptr, time, aspect, focal);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {number | undefined}
+     */
+    patch_elevation(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.plasmamembrane_patch_elevation(this.__wbg_ptr, world.__wbg_ptr);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_continuous_surface(enabled) {
+        wasm.plasmamembrane_set_continuous_surface(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    set_gpu_motion(enabled) {
+        wasm.plasmamembrane_set_gpu_motion(this.__wbg_ptr, enabled);
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    thermal_modes() {
+        const ret = wasm.plasmamembrane_thermal_modes(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) PlasmaMembrane.prototype[Symbol.dispose] = PlasmaMembrane.prototype.free;
+
 export class ProceduralGrid {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -804,6 +1456,60 @@ export class ProceduralGrid {
 }
 if (Symbol.dispose) ProceduralGrid.prototype[Symbol.dispose] = ProceduralGrid.prototype.free;
 
+export class WorldScenery {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WorldSceneryFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_worldscenery_free(ptr, 0);
+    }
+    /**
+     * @param {number} seed
+     */
+    constructor(seed) {
+        const ret = wasm.worldscenery_new(seed);
+        this.__wbg_ptr = ret;
+        WorldSceneryFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {boolean} nuclear
+     * @returns {boolean}
+     */
+    surface_visible(world, nuclear) {
+        _assertClass(world, Explorer);
+        const ret = wasm.worldscenery_surface_visible(this.__wbg_ptr, world.__wbg_ptr, nuclear);
+        return ret !== 0;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {Float32Array}
+     */
+    visible_particles(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.worldscenery_visible_particles(this.__wbg_ptr, world.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {Explorer} world
+     * @param {string} name
+     */
+    visit_organelle(world, name) {
+        _assertClass(world, Explorer);
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.worldscenery_visit_organelle(this.__wbg_ptr, world.__wbg_ptr, ptr0, len0);
+    }
+}
+if (Symbol.dispose) WorldScenery.prototype[Symbol.dispose] = WorldScenery.prototype.free;
+
 /**
  * @param {Float32Array} template
  * @returns {Float32Array}
@@ -863,15 +1569,27 @@ const ChromatinArmFinalization = (typeof FinalizationRegistry === 'undefined')
 const DnaStructureFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dnastructure_free(ptr, 1));
+const EndosomeFieldFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_endosomefield_free(ptr, 1));
 const ExplorerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_explorer_free(ptr, 1));
+const NuclearGenomeFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_nucleargenome_free(ptr, 1));
 const NucleotideSceneFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_nucleotidescene_free(ptr, 1));
+const PlasmaMembraneFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_plasmamembrane_free(ptr, 1));
 const ProceduralGridFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_proceduralgrid_free(ptr, 1));
+const WorldSceneryFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_worldscenery_free(ptr, 1));
 
 function _assertClass(instance, klass) {
     if (!(instance instanceof klass)) {
@@ -882,6 +1600,11 @@ function _assertClass(instance, klass) {
 function getArrayF32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayI16FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getInt16ArrayMemory0().subarray(ptr / 2, ptr / 2 + len);
 }
 
 function getArrayU32FromWasm0(ptr, len) {
@@ -902,6 +1625,14 @@ function getFloat32ArrayMemory0() {
     return cachedFloat32ArrayMemory0;
 }
 
+let cachedInt16ArrayMemory0 = null;
+function getInt16ArrayMemory0() {
+    if (cachedInt16ArrayMemory0 === null || cachedInt16ArrayMemory0.byteLength === 0) {
+        cachedInt16ArrayMemory0 = new Int16Array(wasm.memory.buffer);
+    }
+    return cachedInt16ArrayMemory0;
+}
+
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
 }
@@ -920,6 +1651,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {
@@ -1007,6 +1742,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedFloat32ArrayMemory0 = null;
+    cachedInt16ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();

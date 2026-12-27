@@ -8,6 +8,7 @@ pub(crate) fn palette(element: Element) -> [f32; 3] {
         Element::Oxygen => [0.98, 0.21, 0.18],
         Element::Nitrogen => [0.20, 0.45, 1.0],
         Element::Phosphorus => [1., 0.57, 0.09],
+        Element::Sulfur => [1., 0.87, 0.18],
     }
 }
 #[wasm_bindgen]
@@ -55,7 +56,7 @@ impl DnaStructure {
             data.push(atom.serial as f32);
         }
         if data.len() != 486 * 8 {
-            return Err("Plantilla 1BNA inesperada".into());
+            return Err("Unexpected 1BNA template".into());
         }
         for line in pdb
             .lines()
@@ -64,7 +65,7 @@ impl DnaStructure {
             let coordinate = |offset| {
                 line.get(offset..offset + 8)
                     .and_then(|field| field.trim().parse::<f32>().ok())
-                    .ok_or("Coordenada de agua inválida")
+                    .ok_or("Invalid water coordinate")
             };
             let position = Vec3::new(coordinate(30)?, coordinate(38)?, coordinate(46)?) * 0.1;
             data.extend((orientation * (position - center)).to_array());
@@ -73,11 +74,11 @@ impl DnaStructure {
                 line[6..11]
                     .trim()
                     .parse::<f32>()
-                    .map_err(|_| "Serie inválida")?,
+                    .map_err(|_| "Invalid serial")?,
             );
         }
         if data.len() != 566 * 8 {
-            return Err("Se esperaban 80 sitios de agua".into());
+            return Err("Expected 80 water sites".into());
         }
         Ok(data)
     }
@@ -189,28 +190,29 @@ impl DnaStructure {
             .is_some_and(|m| m.updated_segment(index))
     }
     pub fn describe(&self, index: usize) -> Result<String, String> {
-        let atom = self.atoms.get(index).ok_or("Átomo desconocido")?;
+        let atom = self.atoms.get(index).ok_or("Unknown atom")?;
         let residue = atom.residue;
         let nucleotide = &self.strands[&residue.chain].nucleotides[&residue.number];
         let base = match nucleotide.base {
-            Base::Adenine => "Adenina",
-            Base::Guanine => "Guanina",
-            Base::Thymine => "Timina",
-            Base::Cytosine => "Citosina",
+            Base::Adenine => "Adenine",
+            Base::Guanine => "Guanine",
+            Base::Thymine => "Thymine",
+            Base::Cytosine => "Cytosine",
         };
         let group = match atom.group {
-            Group::Base => "Base nitrogenada",
-            Group::Phosphate => "Fosfato",
-            Group::Deoxyribose => "Desoxirribosa",
+            Group::Base => "Nitrogenous base",
+            Group::Phosphate => "Phosphate",
+            Group::Deoxyribose => "Deoxyribose",
         };
         let element = match atom.element {
-            Element::Carbon => "Carbono",
-            Element::Nitrogen => "Nitrógeno",
-            Element::Oxygen => "Oxígeno",
-            Element::Phosphorus => "Fósforo",
+            Element::Carbon => "Carbon",
+            Element::Nitrogen => "Nitrogen",
+            Element::Oxygen => "Oxygen",
+            Element::Phosphorus => "Phosphorus",
+            Element::Sulfur => "Sulfur",
         };
         Ok(format!(
-            "{element} · {}  #{}\nCadena {} · {} {}\n{group}\nZ = {} · Radio {:.3} nm",
+            "{element} · {}  #{}\nChain {} · {} {}\n{group}\nZ = {} · Radius {:.3} nm",
             atom.name,
             atom.serial,
             residue.chain,
@@ -295,7 +297,7 @@ mod tests {
         );
         assert_eq!(dna.strands[&'A'].nucleotides[&1].base, Base::Cytosine);
         assert_eq!(dna.atoms.iter().filter(|atom|atom.element==Element::Phosphorus && atom.group==Group::Phosphate).count(),22);
-        assert!(dna.describe(0).unwrap().contains("Desoxirribosa"));
+        assert!(dna.describe(0).unwrap().contains("Deoxyribose"));
         assert_eq!(dna.neighbor_indices().len(), 486 * NEIGHBORS);
         let oxygen = &dna.atoms[0];
         let carbon = &dna.atoms[1];

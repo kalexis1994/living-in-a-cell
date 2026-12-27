@@ -1,0 +1,47 @@
+{
+  "candidates": 51549,
+  "complete": 125,
+  "credit": "OpenOrganelle, Janelia Research Campus, jrc_hela-2",
+  "derived": {
+    "hela_boundary.bin": "b0ead6ca02fc526c8a63e01020a8526c39e41c48581604dbddde8bea049b300d",
+    "hela_candidates.bin": "9e3601ee5853b6fd2b52a0097dd3157574ab89e9ef8ce9a9d69f675a2735bed0",
+    "hela_centroids.bin": "e752018ed2850484fdb46cf9b003b651f3cf31d7128466b3eeb09e9541cef8d9",
+    "hela_nucleus.bin": "a82703eeb394e69f32dec7f48b805fd2a06fe90ee4c6b28faeac9ab9212d7ed2"
+  },
+  "eligible": 109,
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "modifications": "Filtered centers, distance samples and smoothed open meshes",
+  "origin_nm_zyx": [
+    16094.66,
+    -2.0,
+    24574.0
+  ],
+  "sha256": {
+    "ecs_seg/s2/12/0/6": "554d79acdf4e1be6f40ec21a489392993705b3e8786aa3217759e3ef8069512d",
+    "ecs_seg/s2/12/0/7": "65f499d4c7356a020193c2cb078763ee01123535bc511b8d46e78a7df80b97a9",
+    "ecs_seg/s2/13/0/6": "f6302757ead49faee8df02d372e7cae934df1d1d50074911a6d653cf957272b3",
+    "ecs_seg/s2/13/0/7": "012c3cc0bfb9b9daa7dc1a14c60346603efc0260a7ea0faef498899bcd80674c",
+    "ecs_seg/s2/attributes.json": "5396d090ba692fbe70d45e55d0761315fcf5738b9a5b552ec3e299f3ba38d96a",
+    "endo_seg/s1/12/0/6": "ab0412c8ec1b3bdb40522ff42d5e3ca358fbf5199a8164847db3afe71e563a7f",
+    "endo_seg/s1/12/0/7": "441394b0b0586d1428e721fbe23f3cfde3e592127a4ff3869c935824d496785a",
+    "endo_seg/s1/13/0/6": "b428f347658895cc2b322757cd85e4f3a46aee39441743250938b5be0164a638",
+    "endo_seg/s1/13/0/7": "7e96b603e3e62b8debbfe51fbb5be9baa178df6432bcb2e267c99ee80605dcf6",
+    "endo_seg/s1/attributes.json": "8132921721ef1ae7ff1bd9be6c836b95a2001757c1a1bc51d696b814c59ee228",
+    "nucleus_seg/s2/12/0/6": "55dc9bd88f1f1fa113acc084fc3d8d940cfc72f8fb278f4d8b4afd73ae6e0658",
+    "nucleus_seg/s2/12/0/7": "8b6925b24d0be57463b7ca507172cfc20f26c1e6049c38d6e6a199027d24894d",
+    "nucleus_seg/s2/13/0/6": "319ec4907bd3d216e9abe5a7f9a8d99d0e9abc1ca72624e534de5a173426d17f",
+    "nucleus_seg/s2/13/0/7": "a40d7f356278060df4ae6665a906b8bf67e0bde5f3d5739c91b09c295cc86bdd",
+    "nucleus_seg/s2/attributes.json": "5396d090ba692fbe70d45e55d0761315fcf5738b9a5b552ec3e299f3ba38d96a",
+    "pm_seg/s2/12/0/6": "74681d1efa8e0ac4b0661813d835c0311d8c63c7a3c26e6e076cf760b1618751",
+    "pm_seg/s2/12/0/7": "21b3e65bfdab8165a73dd93ed4e260fe161397a21e7bfd207d2aa37cdf19804c",
+    "pm_seg/s2/13/0/6": "7484a76b574fefbf7282778564ffacbd6c11635eedcf45490e3dabbfa9a346ad",
+    "pm_seg/s2/13/0/7": "fb6e78d899a88cec1e10ab1a24994bbc96fd0377e2ca10b8535d8ab22fc92d74",
+    "pm_seg/s2/attributes.json": "5396d090ba692fbe70d45e55d0761315fcf5738b9a5b552ec3e299f3ba38d96a"
+  },
+  "size_nm_zyx": [
+    5365.76,
+    2048.0,
+    4096.0
+  ],
+  "source": "https://janelia-cosem-datasets.s3.amazonaws.com/jrc_hela-2/jrc_hela-2.n5/labels/"
+}

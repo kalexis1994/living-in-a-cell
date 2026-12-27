@@ -7,6 +7,7 @@ pub enum Element {
     Oxygen,
     Nitrogen,
     Phosphorus,
+    Sulfur,
 }
 
 impl Element {
@@ -16,6 +17,7 @@ impl Element {
             Self::Oxygen => 8,
             Self::Nitrogen => 7,
             Self::Phosphorus => 15,
+            Self::Sulfur => 16,
         }
     }
     pub fn radius_nm(self) -> f32 {
@@ -24,6 +26,7 @@ impl Element {
             Self::Oxygen => 0.152,
             Self::Nitrogen => 0.155,
             Self::Phosphorus => 0.180,
+            Self::Sulfur => 0.180,
         }
     }
 }

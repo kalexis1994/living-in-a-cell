@@ -1,16 +1,18 @@
+import {worldSeed as seed} from "./world_seed.js";
+import {translate, locale, localizeIdentity} from "./localization.js";
 import initialize,{Explorer,detail_catalog,DnaStructure,ProceduralGrid} from "./pkg/living_in_a_cell.js";
 import {fixtureRenderer} from "./fixture_renderer.js";
 import {summarize,percentile,report} from "./lab_metrics.js";
 
 const element=id=>document.getElementById(id);
-const number=new Intl.NumberFormat("es-ES");
+const number=new Intl.NumberFormat(locale);
 const now=()=>performance.now();
-const sides=[8,16,32], seed=17, frames=72;
+const sides=[8,16,32], frames=72;
 const techniques=["analytic","raymarch","molecular"];
 const repetitions=3, totalTrials=sides.length*techniques.length*repetitions;
 const techniqueName=id=>element("technique").querySelector('[value="'+id+'"]').textContent;
-const labels={submitted:"Esferas enviadas",volumes:"Volúmenes SDF",lod:"Copias LOD 0–3",cached:"ADN residente¹",regions:"Regiones / 512",evicted:"Expulsiones",interval:"p95 del cuadro",generate:"Generar",plan:"Localizar",select:"Seleccionar",upload:"Transferir",draw:"Enviar dibujo",gpu:"GPU",memory:"Datos de regiones",gpuBytes:"Buffers + textura"};
-const descriptions={implicit:"Plantilla 1BNA de 486 átomos. Cuatro copias por región de 16 nm.",water:"En cian, los 80 oxígenos de agua de 1BNA por copia. No simula el solvente completo.",isolated:"Solo la copia más cercana dentro del campo visual."};
+const labels={submitted:translate("Submitted spheres"),volumes:translate("SDF volumes"),lod:translate("LOD 0–3 copies"),cached:translate("Resident DNA¹"),regions:translate("Regions / 512"),evicted:translate("Evictions"),interval:translate("Frame p95"),generate:translate("Generate"),plan:translate("Locate"),select:translate("Select"),upload:translate("Upload"),draw:translate("Submit draw"),gpu:"GPU",memory:translate("Region data"),gpuBytes:translate("Buffers + texture")};
+const descriptions={implicit:translate("486-atom 1BNA template. Four copies per 16 nm region."),water:translate("Cyan shows 80 water oxygens per 1BNA copy. Most solvent is omitted."),isolated:translate("Only the closest visible copy.")};
 const canvas=document.querySelector("canvas");
 const status=document.querySelector("output");
 const dialog=document.querySelector("dialog");
@@ -24,7 +26,7 @@ function dimensions(){
 async function start(){
     const wasm=await initialize();
     const response=await fetch("structures/1BNA.pdb");
-    if(!response.ok)throw Error("Falta la plantilla 1BNA");
+    if(!response.ok)throw Error(translate("Missing 1BNA template"));
     const pdb=await response.text();
     const template=DnaStructure.load_fixture(pdb);
     const dna=new DnaStructure(pdb);
@@ -70,7 +72,7 @@ async function start(){
     }
     element("technique").onchange=updateTechnique;
     updateTechnique();
-    element("device").textContent="¹ Copias lógicas con plantilla compartida · "+renderer.adapter;
+    element("device").textContent=translate("¹ Logical copies with shared template · ")+renderer.adapter;
     element("metrics").innerHTML=Object.entries(labels).map(([id,name])=>"<div><dt>"+name+"</dt><dd id='metric-"+id+"'>—</dd></div>").join("");
     const toggle=()=>document.body.classList.toggle("compact");
     element("hide").onclick=toggle;
@@ -97,19 +99,19 @@ async function start(){
     document.onpointerlockchange=()=>{
         held.clear();
         element("hint").textContent=document.pointerLockElement?
-            "Clic para identificar · H oculta paneles · R reinicia · Esc libera el ratón":
-            "Clic para volar · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera el ratón";
+            translate("Click to pick · H hides panels · R resets · Esc releases mouse"):
+            translate("Click to fly · WASD + Q/E · Wheel for speed · Shift ×3 · Esc releases mouse");
     };
     canvas.onclick=async()=>{
         if(run||!recent.length)return;
         if(!document.pointerLockElement){
-            try{await canvas.requestPointerLock();}catch{element("hint").textContent="Haz clic de nuevo para activar el ratón.";}
+            try{await canvas.requestPointerLock();}catch{element("hint").textContent=translate("Click again to activate mouse.");}
             return;
         }
         const key=renderer.pick();
         const index=serials.indexOf(key%1024);
-        const name=index<486 && index>=0?dna.describe(index).split("\n").slice(0,2).join(" · "):"Oxígeno de agua";
-        element("identity").textContent=key<0?"":"Semilla "+seed+" · Copia "+Math.floor(key/1024)+" · "+name+" · Serie "+key%1024;
+        const name=index<486 && index>=0?localizeIdentity(dna.describe(index)).split("\n").slice(0,2).join(" · "):translate("Water oxygen");
+        element("identity").textContent=key<0?"":translate("Seed ")+seed+translate(" · Copy ")+Math.floor(key/1024)+" · "+name+translate(" · Serial ")+key%1024;
     };
     document.onmousemove=event=>{
         if(document.pointerLockElement===canvas && !run)world.rotate(event.movementX,event.movementY);
@@ -151,13 +153,13 @@ async function start(){
         for(const id of ["submitted","cached","regions","evicted"])metric(id,number.format(row[id]));
         for(const id of ["interval","generate","plan","select","upload","draw","gpu"]){
             const measurement=percentile(recent,id,id==="interval"?.95:.5);
-            metric(id,measurement===null?"N/D":measurement===0?"< 0,10 ms":measurement.toFixed(2)+" ms");
+            metric(id,measurement===null?translate("N/A"):measurement===0?"< 0,10 ms":measurement.toFixed(2)+" ms");
         }
         metric("lod",row.technique==="molecular"?"—":row.copies.join(" / "));
         metric("volumes",number.format(row.volumes));
         metric("memory",(row.payload/1024).toFixed(1)+" KiB");
         metric("gpuBytes",(renderer.bytes/1048576).toFixed(2)+" MiB");
-        element("speed").textContent=techniqueName(row.technique)+" · T alterna · "+speed().toFixed(2)+" nm/s · "+canvas.width+" × "+canvas.height+" · "+row.drawCalls+(row.drawCalls===1?" llamada":" llamadas");
+        element("speed").textContent=techniqueName(row.technique)+translate(" · T cycles · ")+speed().toFixed(2)+" nm/s · "+canvas.width+" × "+canvas.height+" · "+row.drawCalls+(row.drawCalls===1?translate(" call"):translate(" calls"));
     }
 
     function begin(){
@@ -207,7 +209,7 @@ async function start(){
         const row=render(run.mode,run.budget,interval);
         trial.rows.push(row);
         run.step++;
-        element("progress").textContent="Prueba "+(run.round+1)+" de "+totalTrials+" · "+techniqueName(run.technique)+" · "+side+"³ · "+run.step+" / "+frames;
+        element("progress").textContent=translate("Trial ")+(run.round+1)+translate(" of ")+totalTrials+" · "+techniqueName(run.technique)+" · "+side+"³ · "+run.step+" / "+frames;
         return row;
     }
     function finish(success){

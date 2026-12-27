@@ -20,5 +20,61 @@ canvas,canvas:active{cursor:crosshair}
 .flying #reticle{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid #111c28;width:5px;height:5px;background:white;border-radius:50%;box-shadow:0 0 0 5px #16283d66;pointer-events:none}
 .flying #places,.flying #flight,.flying #pause,.flying #back{display:none}
 .flying #hint{display:block}
+#surface{display:block;margin-top:14px;color:#08242a;background:#78e4ce;font-size:13px}
+#membranePanel{max-width:230px;font-size:12px;color:#bfd4e2;margin-top:8px}
+#membranePanel :is(button,a){pointer-events:auto}
+#membranePanel button{font-size:13px;padding:8px 13px}
+.patchChoices{display:flex;gap:4px;margin:10px 0 8px}
+.patchChoices button[aria-pressed=true]{color:#08242a;background:#78e4ce}
+#patchCredit{font-size:11px;line-height:1.6}
+#patchCredit a{color:#8de7df}
+@media(max-height:760px){#worldInfo{top:12%;max-height:68vh;overflow-y:auto;pointer-events:auto}#worldInfo h1{font-size:26px}}
 #variant{margin-top:14px;padding:7px 12px;font-size:12px}
 #lab{display:inline-block;font:500 13px system-ui;margin-top:12px}
+#genomePanel{margin-top:18px;font-size:13px}
+#genomePanel label{position:static;color:#bcd5e6;font-weight:600;margin-bottom:7px}
+#chromosomeCopy,#visitCopy{pointer-events:auto;padding:7px 12px;font-size:13px;border-radius:9px}
+#chromosomeCopy{color:#eaf8ff;background:#112330;border:1px solid #7c9ab95c;min-width:86px}
+#visitCopy{background:#78e4ce;color:#092632}
+#copySeed,#localCount{margin-top:8px;color:#93e9d7;font:12px monospace}
+#localCount{color:#d9eaf9}
+#endosomePanel{width:254px;margin-top:12px;font-size:13px;color:#bed1df}
+#endosomePanel button{pointer-events:auto;font-size:13px;padding:8px 12px}
+#endosomePanel p{font-size:12px;max-width:220px;line-height:1.5;margin-bottom:0}
+.vesicleSteps{display:flex;align-items:center;justify-content:space-between;margin:15px 0;color:#85ead6;font:14px monospace}
+.vesicleViews{display:grid;grid-template-columns:1fr 1.35fr;gap:6px}
+#distributionStats{line-height:1.6}
+@media(max-height:720px){#worldInfo:has(#endosomePanel:not([hidden])){top:11%;max-height:72vh;overflow:auto;pointer-events:auto}}
+body:not(.flying) #region{top:74px}
+#distanceBins{display:flex;gap:4px;height:58px;margin-top:6px;pointer-events:auto}
+#distanceBins span{position:relative;flex:1;text-align:center;font:11px monospace;color:#ecfffd;line-height:14px;border-bottom:1px solid #7ccbbc70;background:linear-gradient(0deg,#67dbc5 var(--height),#74bed414 var(--height))}
+#distanceRange{font-size:11px;color:#aac5d1;margin-top:4px}
+@media(max-height:850px){#worldInfo:has(#endosomePanel:not([hidden])){top:12%;max-height:73vh;overflow:auto;pointer-events:auto;scrollbar-width:thin}}
+body:has(#endosomePanel:not([hidden])) #region{background:#0c1826ce;border:1px solid #bbe9ff33;padding:5px 12px;border-radius:16px}
+#distanceBins span{padding-top:1px}
+#endosomePanel #overview button{flex:auto}
+#endosomePanel button[aria-pressed=true]{background:#78e4ce;color:#08242a}
+#endosomePanel #regionCredit{margin-top:6px;font-size:11px}
+#distanceBins.paired span:after{content:"";position:absolute;left:0;right:0;bottom:var(--observed);height:2px;background:#ffca88}
+#distanceBins.paired+#distanceRange{color:#ffca88}
+#worldInfo:has(#endosomePanel:not([hidden])){top:11%;max-height:76vh;overflow:auto;pointer-events:auto;scrollbar-width:thin}
+#endosomePanel .patchChoices{margin:7px 0}
+#endosomePanel button{padding:7px 10px}
+#endosomePanel .vesicleSteps{margin:9px 0}
+@media(max-height:850px){
+#worldInfo:has(#endosomePanel:not([hidden])){top:11%;max-height:74vh}
+#worldInfo:has(#endosomePanel:not([hidden])) h1{font-size:26px;margin:3px 0}
+#endosomePanel{margin-top:4px}
+#endosomePanel button{padding:5px 9px}
+#endosomePanel .patchChoices{margin:5px 0}
+#distanceBins{height:42px}
+}
+#atomSurface{position:fixed;right:3vw;top:129px;display:grid;gap:6px;background:#0c1826ed;color:#c0d6df;border:1px solid #bbe9ff33;border-radius:17px;padding:6px 12px 9px;font-size:12px}
+.surfaceRow{display:flex;align-items:center;gap:6px}
+.surfaceTitle{margin-right:auto}
+#bondBlend{flex:1;min-width:60px;width:110px;margin:0;accent-color:#84ead2;cursor:pointer}
+#blendValue{width:4ch;text-align:right;color:#84ead2;font:600 12px monospace}
+#atomSurface button{padding:6px 11px;font-size:12px;border:0}
+#atomSurface kbd{border:1px solid #91a8b555;padding:2px 5px;border-radius:5px;margin-left:4px}
+.flying #atomSurface{pointer-events:none;opacity:.8}
+@media(max-width:800px){#atomSurface{top:92px}.surfaceTitle,#atomSurface kbd{display:none}}

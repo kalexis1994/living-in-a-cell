@@ -1,3 +1,5 @@
+import "./world_seed.js";
+import {translate, localizeIdentity} from "./localization.js";
 import initialize,{Explorer,NucleotideScene} from "./pkg/living_in_a_cell.js";
 import {nucleotideRenderer} from "./nucleotide_renderer.js";
 import {percentile} from "./lab_metrics.js";
@@ -5,8 +7,8 @@ import {percentile} from "./lab_metrics.js";
 const element=id=>document.getElementById(id);
 const canvas=document.querySelector("canvas");
 const dialog=document.querySelector("dialog");
-const names={cpk:"Impostores",sdf:"SDF por nucleótido",split:"Vista dividida"};
-const milliseconds=value=>value===null?"N/D":value.toFixed(2)+" ms";
+const names={cpk:translate("Impostors"),sdf:translate("Nucleotide SDF"),split:translate("Split view")};
+const milliseconds=value=>value===null?translate("N/A"):value.toFixed(2)+" ms";
 const fps=rows=>1000*rows.length/rows.reduce((sum,row)=>sum+row.interval,0);
 const sequence=["cpk","sdf","sdf","cpk"];
 const frames=180;
@@ -22,10 +24,10 @@ function results(rows,comparison){
             milliseconds(percentile(samples,"interval",.95)),milliseconds(percentile(samples,"cpu"))]
             .map(value=>"<td>"+value+"</td>").join("")+"</tr>";
     }).join("");
-    return "<p>"+canvas.width+" × "+canvas.height+" · Dos ciclos por técnica de 180 cuadros con cámara fija y pasos de 1/30 s.</p>"+
-        "<table><tr><th>Técnica</th><th>FPS</th><th>GPU mediana</th><th>Cuadro p95</th><th>Física y poses</th></tr>"+body+"</table>"+
-        "<h3>Coincidencia con la hélice abierta</h3><p>Intersección sobre unión de siluetas del "+comparison.overlap.toFixed(2)+" %. Diferencia absoluta media de "+comparison.meanError.toFixed(2)+" / 255 por canal RGB sobre los píxeles de la molécula.</p>"+
-        "<p>Los campos se cargan antes de medir. La comparación visual se realiza fuera de los tiempos. El refresco de pantalla puede limitar los FPS. GPU indica N/D si el navegador no ofrece un temporizador.</p>";
+    return "<p>"+canvas.width+" × "+canvas.height+(translate(" · Two 180-frame cycles per technique with fixed camera and 1/30 s steps.")+"</p>")+
+        ("<table><tr><th>"+translate("Technique")+"</th><th>FPS</th><th>"+translate("Median GPU")+"</th><th>"+translate("Frame p95")+"</th><th>"+translate("Physics and poses")+"</th></tr>")+body+"</table>"+
+        ("<h3>"+translate("Open helix match")+"</h3><p>"+translate("Silhouette intersection over union of "))+comparison.overlap.toFixed(2)+translate(" %. Mean absolute difference of ")+comparison.meanError.toFixed(2)+(translate(" / 255 per RGB channel across molecule pixels.")+"</p>")+
+        ("<p>"+translate("Fields load before measurement. Visual comparison is timed separately. Refresh rate may cap FPS. GPU shows N/A if no timer is available.")+"</p>");
 }
 async function start(){
     await initialize();
@@ -53,7 +55,7 @@ async function start(){
     }
     function pause(){
         paused=!paused;
-        element("pause").textContent=paused?"Reanudar · Espacio":"Pausar · Espacio";
+        element("pause").textContent=paused?translate("Resume · Space"):translate("Pause · Space");
     }
     function finish(success){
         run.scene?.free();
@@ -114,7 +116,7 @@ async function start(){
         if(run)return;
         if(!document.pointerLockElement){await canvas.requestPointerLock();return;}
         const key=renderer.pick();
-        element("identity").textContent=key<0?"":scene.describe(key).split("\n").slice(0,2).join(" · ");
+        element("identity").textContent=key<0?"":localizeIdentity(scene.describe(key)).split("\n").slice(0,2).join(" · ");
     };
     document.onmousemove=event=>{
         if(!run && document.pointerLockElement===canvas)world.rotate(event.movementX,event.movementY);
@@ -153,7 +155,7 @@ async function start(){
         const step=run.index++;
         const row=draw(run.scene,run.world,sequence[run.round],step<0?0:1/30,cycle(Math.max(0,step)/30),interval);
         if(step>=0)run.rows.push(row);
-        element("progress").textContent="Prueba "+(run.round+1)+" / 4 · "+run.index+" / "+frames;
+        element("progress").textContent=translate("Trial ")+(run.round+1)+" / 4 · "+run.index+" / "+frames;
         return row;
     }
     function navigate(interval){
@@ -179,10 +181,10 @@ async function start(){
                     element("gpu").textContent=milliseconds(percentile(recent,"gpu"));
                     element("p95").textContent=milliseconds(percentile(recent,"interval",.95));
                     element("cpu").textContent=milliseconds(percentile(recent,"cpu"));
-                    element("geometry").textContent=row.technique==="cpk"?renderer.atoms+" átomos":row.technique==="sdf"?renderer.residues+" SDF":"Mixta";
+                    element("geometry").textContent=row.technique==="cpk"?renderer.atoms+translate(" atoms"):row.technique==="sdf"?renderer.residues+" SDF":translate("Mixed");
                     element("angle").textContent=row.angle.toFixed(1)+"°";
                     element("pair").textContent=row.site+1;
-                    element("state").textContent=!run && paused?"En pausa":!run && scene.suspended()?"Física suspendida por distancia":row.drive?"Apertura local":"Cierre y recuperación";
+                    element("state").textContent=!run && paused?translate("Paused"):!run && scene.suspended()?translate("Physics suspended by distance"):row.drive?translate("Local opening"):translate("Closing and recovery");
                     element("speed").textContent=names[row.technique]+" · "+world.effective_speed(boost()).toFixed(2)+" nm/s · "+canvas.width+" × "+canvas.height;
                 }
             }

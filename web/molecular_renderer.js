@@ -1,3 +1,4 @@
+import {translate} from "./localization.js";
 import {compileProgram, sphereBatch} from "./renderer.js";
 
 // A segment always retains its original atom interval. Visibility never changes IDs.
@@ -18,7 +19,7 @@ function bindTexture(gl,unit) {
 
 export async function molecularRenderer(canvas, dna, spheres) {
     const gl = canvas.getContext("webgl2", {antialias:true});
-    if (!gl) throw Error("Esta escena necesita WebGL2.");
+    if (!gl) throw Error(translate("This scene requires WebGL2."));
     const atoms = await compileProgram(gl,"atom");
     const atomCount = spheres.length/7;
     const neighborCount = dna.neighbor_count();
@@ -40,6 +41,7 @@ export async function molecularRenderer(canvas, dna, spheres) {
     const selection = uniform("selected");
     const focalPixels = uniform("focalPixels");
     const shadows = uniform("contrast");
+    const inFluid = uniform("inFluid");
     let bounds = dna.segment_bounds();
     const batches = Array.from({length:bounds.length/6},(_,index)=>{
         const [, , , , start,end] = bounds.subarray(index*6);
@@ -61,6 +63,7 @@ export async function molecularRenderer(canvas, dna, spheres) {
         gl.uniform1f(focalPixels,height*focal/2);
         gl.uniform1i(selection,selected);
         gl.uniform1f(shadows,contrast);
+        gl.uniform1i(inFluid,overlay);
         const key = selected + scope;
         if (moved) bounds = dna.segment_bounds();
         let firstRow = Infinity;

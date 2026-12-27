@@ -1,3 +1,4 @@
+import {translate} from "./localization.js";
 import initialize, { Explorer } from "./pkg/living_in_a_cell.js";
 import { createRenderer } from "./renderer.js";
 
@@ -6,9 +7,9 @@ const status = document.querySelector("output");
 const pause = document.querySelector("#pause");
 const destinations = document.querySelectorAll("[data-stop]");
 const descriptions = [
-    "La ARN polimerasa, en naranja, recorre el ADN y sintetiza una hebra de ARN, en amarillo.",
-    "La envoltura violeta delimita el núcleo. Atraviesa la abertura para explorar las dobles hélices de ADN.",
-    "En el citoplasma, el ribosoma lee el ARN mensajero y ensambla una cadena de aminoácidos, en rosa."
+    translate("Orange RNA polymerase travels along DNA and synthesizes a yellow RNA strand."),
+    translate("The purple envelope surrounds the nucleus. Fly through the opening to explore DNA double helices."),
+    translate("In the cytoplasm, the ribosome reads messenger RNA and assembles a pink amino acid chain.")
 ];
 
 function bindNavigation(explorer) {
@@ -36,11 +37,11 @@ function bindNavigation(explorer) {
     window.addEventListener("blur", () => held.clear());
     canvas.onclick = async () => {
         try { await canvas.requestPointerLock(); }
-        catch { document.querySelector("#hint").textContent = "Arrastra el ratón para mirar"; }
+        catch { document.querySelector("#hint").textContent = translate("Drag to look around"); }
     };
     document.addEventListener("pointerlockchange", () => {
         document.querySelector("#hint").textContent = document.pointerLockElement ?
-            "Esc para soltar el ratón" : "Clic para mirar con el ratón · Esc para soltar";
+            translate("Esc to release the mouse") : translate("Click for mouse look · Esc to release");
     });
     canvas.onmousemove = event => {
         if (document.pointerLockElement === canvas || event.buttons === 1) {
@@ -69,14 +70,14 @@ async function start() {
     let previous = performance.now();
     pause.onclick = () => {
         paused = !paused;
-        pause.textContent = paused ? "▶　Reanudar" : "Ⅱ　Pausar";
+        pause.textContent = paused ? translate("▶　Resume") : translate("Ⅱ　Pause");
     };
     function frame(now) {
         const seconds = Math.max(0,Math.min((now-previous)/1000,0.1));
         previous = now;
         if (!paused) elapsed += seconds;
         const view = navigate(seconds);
-        const region = explorer.inside_nucleus() ? "Núcleo" : "Citoplasma";
+        const region = explorer.inside_nucleus() ? translate("Nucleus") : translate("Cytoplasm");
         if (location.textContent !== region) location.textContent = region;
         draw(view, explorer.activity(elapsed));
         requestAnimationFrame(frame);

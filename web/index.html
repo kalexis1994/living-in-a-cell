@@ -1,26 +1,61 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>Living in a Cell</title>
 <link rel="stylesheet" href="interface.css"><link rel="stylesheet" href="world.css">
-<canvas aria-label="Explorador de la célula eucariota"></canvas><div id="reticle" aria-hidden="true"></div>
+<canvas aria-label="Eukaryotic cell explorer"></canvas><div id="reticle" aria-hidden="true"></div>
 <header><strong><svg viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14"/><circle cx="13" cy="14" r="6"/><path d="M22 10l2 3m-6 9 3-2M9 22l2 2"/></svg>Living in a Cell</strong>
-<span id="region"></span><div class="actions"><button id="back" hidden>Cerrar inspector</button><button id="pause">Ⅱ Pausar</button><button id="flight">Volar　 F</button></div></header>
-<div id="worldInfo"><small>VISTA GENERAL</small><h1 id="place"></h1><div id="caption"></div><button id="variant">Otra célula</button><br><a id="lab" href="lab.html">Laboratorio procedural →</a></div>
+<span id="region"></span><div class="actions"><button id="back" hidden>Close inspector</button><button id="pause">Ⅱ Pause</button><button id="flight">Fly　 F</button></div><select id="language" aria-label="Language" style="width:58px"><option value="es">ES</option><option value="en">EN</option></select></header>
+<div id="atomSurface" hidden>
+<div class="surfaceRow"><span class="surfaceTitle">Surface</span><button id="cpk" aria-pressed="false">CPK</button><button id="continuous" aria-pressed="true">Continuous</button><kbd>B</kbd></div>
+<div class="surfaceRow"><span id="blendLabel">Bond smoothing</span>
+<input id="bondBlend" type="range" min="0" max="100" step="1" value="100" aria-labelledby="blendLabel">
+<span id="blendValue">100%</span></div>
+</div>
+<div id="worldInfo"><small>OVERVIEW</small><h1 id="place"></h1><div id="caption"></div><button id="surface" hidden>Approach membrane</button>
+<div id="membranePanel" hidden>
+<button id="openPatch">Explore HeLa patch</button>
+<div id="comparePatch" hidden>
+<div class="patchChoices"><button id="proceduralPatch">Procedural</button><button id="measuredPatch">HeLa</button></div>
+<button id="profile">Grazing view</button>
+<p>Press M to compare from here.</p>
+<div id="patchCredit" hidden>JRC_HELA-2 · CROP 1<br><a href="https://openorganelle.janelia.org/" target="_blank" rel="noopener">OpenOrganelle · Janelia ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+</div>
+</div>
+<div id="endosomePanel" hidden>
+<div class="patchChoices"><button id="registered">HeLa region</button><button id="synthetic">Synthetic cell</button></div>
+<div id="overview" class="patchChoices"><button data-view="4">Perinuclear view</button><button data-view="5">Nuclear surface</button></div>
+<div class="patchChoices"><button id="biased">Nuclear gradient</button><button id="uniform">Uniform</button></div>
+<div id="distributionStats"></div>
+<div id="distanceBins"></div><div id="distanceRange"></div>
+<div class="vesicleSteps"><button id="priorVesicle" aria-label="Previous endosome">←</button><span id="vesicleIndex"></span><button id="nextVesicle" aria-label="Next endosome">→</button></div>
+<div class="vesicleViews"><button data-view="0">Bilayer</button><button data-view="1">Grazing view</button><button data-view="2">Exterior</button><button data-view="3">Lumen</button></div>
+<p id="syntheticNote">Simulated lipids and proteins. Empty lumen.</p>
+<p id="registeredNote">Segmented surfaces. Simulated endosomes and molecules.</p>
+<div id="regionCredit"><a href="https://openorganelle.janelia.org/" target="_blank" rel="noopener">OpenOrganelle · Janelia ↗</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+</div>
+<div id="genomePanel" hidden>
+<label for="chromosomeCopy">Chromosome</label>
+<select id="chromosomeCopy"></select>
+<button id="visitCopy">Go to fiber</button>
+<div id="copySeed"></div>
+<div id="localCount"></div>
+</div>
+<button id="variant">Another cell</button><br><a id="lab" href="lab.html">Procedural lab →</a></div>
 <div id="inspection" hidden>
 
 </div>
 <footer>
-<button id="speed" title="Mayús + rueda para ajustar · V para restablecer la velocidad automática"></button>
-<nav id="places" aria-label="Destinos de la célula"></nav>
+<button id="speed" title="Wheel to adjust · V to restore automatic speed"></button>
+<nav id="places" aria-label="Cell destinations"></nav>
 <div id="tools" hidden>
 
 </div>
 <div id="hint"></div>
 </footer>
-<output>Cargando la célula…</output>
+<output>Loading cell…</output>
 <script type="module" src="world.js"></script>
 </html>
 

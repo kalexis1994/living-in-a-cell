@@ -2,17 +2,22 @@ mod cell_scene;
 mod cell_world;
 mod chemistry;
 mod chromatin_arm;
+mod covalent_topology;
 mod detail_catalog;
 mod dna_structure;
 mod duplex_motion;
+mod endosomes;
 mod flight_camera;
 mod helix;
 mod molecular_field;
 mod morphology;
 pub mod nucleotide_scene;
 mod pdb_reader;
+mod plasma_membrane;
 mod procedural_grid;
 mod spatial_segment;
+mod thermal_modes;
+mod vesicle_surface;
 use flight_camera::FlightCamera;
 use glam::Vec3;
 use wasm_bindgen::prelude::*;
@@ -38,6 +43,23 @@ impl Explorer {
         self.camera.position += pivot;
         self.camera.pivot = pivot;
     }
+    pub fn visit_surface(&mut self, seed: u32, nuclear: bool) {
+        let boundary = morphology::Boundary::new(seed, nuclear);
+        let surface = boundary.origin + Vec3::Z * boundary.extent(Vec3::Z);
+        self.camera.frame_dna(if nuclear { 24. } else { 7. }, false);
+        self.camera.pivot = surface;
+        self.camera.position += surface;
+        self.automatic_speed();
+        self.adjust_speed(0.);
+        if !nuclear {
+            self.manual_speed = Some(1.5);
+        }
+    }
+    pub fn visit_membrane_profile(&mut self, seed: u32) {
+        self.visit_surface(seed, false);
+        self.camera.position = self.camera.pivot + Vec3::new(-13., 0., 5.);
+        self.camera.face_origin();
+    }
     pub fn flight_speed(&self) -> f32 {
         self.manual_speed
             .unwrap_or_else(|| self.camera.suggested_speed())
@@ -61,11 +83,26 @@ impl Explorer {
             self.effective_speed(boost),
         );
     }
+    pub fn world_eye(&self) -> Vec<f32> {
+        self.camera.position.to_array().to_vec()
+    }
+    pub fn collective_phase(&self, time: f32) -> Vec<f32> {
+        thermal_modes::CollectiveMotion::new(time)
+            .phase
+            .to_array()
+            .to_vec()
+    }
+    pub fn thermal_ranges(&self) -> Vec<f32> {
+        use thermal_modes::*;
+        vec![
+            FULL_ATOMIC_RANGE,
+            ATOMIC_RANGE,
+            FULL_COLLECTIVE_RANGE,
+            RANGE,
+        ]
+    }
     pub fn world_view(&self) -> Vec<f32> {
         self.camera.view().to_cols_array().to_vec()
-    }
-    pub fn world_scenery(&self, seed: u32) -> Vec<f32> {
-        cell_world::scenery(seed)
     }
     pub fn surface(&self, seed: u32, nuclear: bool) -> Vec<f32> {
         morphology::Boundary::new(seed, nuclear).mesh()
