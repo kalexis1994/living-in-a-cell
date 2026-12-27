@@ -1,0 +1,74 @@
+name: Build and deploy the cell viewer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the Rust and WebAssembly toolchain
+        env:
+          BINDGEN_VERSION: 0.2.127
+          BINDGEN_SHA256: 61d4a7dc85acfa0d2354ccc0b8361928c7e52a746d17f28ebaa795ed3dc1614a
+        run: |
+          rustup target add wasm32-unknown-unknown
+          package="wasm-bindgen-$BINDGEN_VERSION-x86_64-unknown-linux-musl"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/bindgen.tar.gz" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$BINDGEN_VERSION/$package.tar.gz"
+          echo "$BINDGEN_SHA256  $RUNNER_TEMP/bindgen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/bindgen.tar.gz" -C "$RUNNER_TEMP" "$package/wasm-bindgen"
+          echo "$RUNNER_TEMP/$package" >> "$GITHUB_PATH"
+
+      - name: Build the static viewer
+        run: |
+          cargo run --locked --example bake_nucleotides
+          cargo build --locked --release --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/living_in_a_cell.wasm
+
+      - name: Check the viewer entry point and binary assets
+        run: |
+          test -s web/index.html
+          test -s web/world.js
+          test -s web/structures/nucleotide_fields.bin
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import initialize, { Explorer } from "./web/pkg/living_in_a_cell.js";
+          await initialize({ module_or_path: readFileSync("web/pkg/living_in_a_cell_bg.wasm") });
+          const camera = new Explorer();
+          if (!Number.isFinite(camera.distance())) throw new Error("Invalid camera distance");
+          camera.free();
+          JS
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
