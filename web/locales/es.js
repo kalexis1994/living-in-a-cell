@@ -187,6 +187,7 @@ export default {
     "Return to flight": "Volver al vuelo",
     "Click to capture · C color · WASD + Q/E · Wheel for speed · Shift ×3 · Esc releases": "Clic para capturar · C color · WASD + Q/E · Rueda para velocidad · Shift ×3 · Esc libera",
     "Loading 1KX5 structure…": "Cargando estructura 1KX5…",
+    "Could not load 1KX5. Select Chromosomes to retry.": "No se pudo cargar 1KX5. Seleccioná Cromosomas para reintentar.",
     "DNA": "ADN",
     "Linker ": "Enlace ",
     "0.25": "0,25",

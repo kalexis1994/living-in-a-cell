@@ -96,33 +96,85 @@ fn apply_recoil(
     }
 }
 
+struct NucleosomeDetail {
+    assembly: Assembly,
+    atlas: Vec<f32>,
+    catalog: SurfaceCatalog,
+    wrapped_samples: [Vec3; 6],
+    core_blocks: Vec<AtomBlock>,
+    flexible_blocks: Vec<AtomBlock>,
+    tail_template: Vec<Tail>,
+    core_mass: f32,
+    linker_blocks: Vec<AtomBlock>,
+}
+
+impl NucleosomeDetail {
+    fn parse(seed: u32, pdb: &str) -> Result<Self, String> {
+        let mut reference = reference_core(pdb)?;
+        let core_blocks = atom_blocks(&reference.atoms, 0);
+        let template = append_linker(&mut reference.atoms, &mut reference.labels, MAX_PAIRS)?;
+        let mut first = CORE_END;
+        let linker_blocks = template
+            .ends
+            .iter()
+            .map(|&end| {
+                let block = atom_blocks(&reference.atoms[first * 8..end * 8], first).remove(0);
+                first = end;
+                block
+            })
+            .collect();
+        let wrapped_samples =
+            std::array::from_fn(|i| reference.path[(2 * i + 1) * reference.path.len() / 12]);
+        let assembly = Assembly::new(pdb, &reference.atoms, reference.path, seed)?;
+        // Preserve the original bond catalog boundaries when splitting off a hinge.
+        let mut flexible_blocks = Vec::new();
+        for block in &core_blocks {
+            let mut first = block.first;
+            while first < block.first + block.count {
+                let mut end = first + 1;
+                while end < block.first + block.count
+                    && assembly.segment(first) == assembly.segment(end)
+                {
+                    end += 1;
+                }
+                flexible_blocks.extend(atom_blocks(&reference.atoms[first * 8..end * 8], first));
+                first = end;
+            }
+        }
+        Ok(Self {
+            tail_template: assembly.tail_template(),
+            core_mass: super::super::reference_core_mass(),
+            flexible_blocks,
+            assembly,
+            atlas: reference.atoms,
+            catalog: SurfaceCatalog::new(pdb, template)?,
+            wrapped_samples,
+            core_blocks,
+            linker_blocks,
+        })
+    }
+}
+
 #[wasm_bindgen]
 pub struct NuclearGenome {
     genome: Genome,
+    seed: u32,
+    detail: Option<NucleosomeDetail>,
     viscosity: f32,
-    assembly: Assembly,
     assembling: bool,
     assembly_started: bool,
     sites: Vec<super::extrusion::Site>,
     pool: super::cohesin_pool::CohesinPool,
     active_site: Option<usize>,
     visible_sites: Vec<usize>,
-    atlas: Vec<f32>,
-    catalog: SurfaceCatalog,
     time: f32,
     gpu_motion: bool,
     offsets: Vec<f32>,
     continuous: bool,
     bonds: Vec<f32>,
     optical: OpticalWindow,
-    wrapped_samples: [Vec3; 6],
-    core_blocks: Vec<AtomBlock>,
-    flexible_blocks: Vec<AtomBlock>,
-    tail_template: Vec<Tail>,
-    core_mass: f32,
     displaced_cores: BTreeMap<(usize, usize), LocalCore>,
     moving_tails: BTreeMap<(usize, usize), MovingTails>,
-    linker_blocks: Vec<AtomBlock>,
     local: BTreeMap<(usize, usize), LocalCore>,
     last_eye: Option<Vec3>,
 }
@@ -169,50 +221,24 @@ use optical_window::{OpticalWindow, deposit_density};
 impl NuclearGenome {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: u32, pdb: &str) -> Result<Self, String> {
+        let mut world = Self::overview(seed)?;
+        world.load_nucleosome(pdb)?;
+        Ok(world)
+    }
+
+    // The clock, chromosomes and cohesin pool exist independently of atomic detail.
+    pub fn overview(seed: u32) -> Result<Self, String> {
         let genome = Genome::new(seed)?;
-        let mut reference = reference_core(pdb)?;
-        let core_blocks = atom_blocks(&reference.atoms, 0);
-        let template = append_linker(&mut reference.atoms, &mut reference.labels, MAX_PAIRS)?;
-        let mut first = CORE_END;
-        let linker_blocks = template
-            .ends
-            .iter()
-            .map(|&end| {
-                let block = atom_blocks(&reference.atoms[first * 8..end * 8], first).remove(0);
-                first = end;
-                block
-            })
-            .collect();
-        let wrapped_samples =
-            std::array::from_fn(|i| reference.path[(2 * i + 1) * reference.path.len() / 12]);
-        let assembly = Assembly::new(pdb, &reference.atoms, reference.path, seed)?;
-        // Preserve the original bond catalog boundaries when splitting off a hinge.
-        let mut flexible_blocks = Vec::new();
-        for block in &core_blocks {
-            let mut first = block.first;
-            while first < block.first + block.count {
-                let mut end = first + 1;
-                while end < block.first + block.count
-                    && assembly.segment(first) == assembly.segment(end)
-                {
-                    end += 1;
-                }
-                flexible_blocks.extend(atom_blocks(&reference.atoms[first * 8..end * 8], first));
-                first = end;
-            }
-        }
         let mut sites: Vec<_> = (0..COPIES)
             .map(|copy| super::extrusion::Site::new(&genome, copy))
             .collect();
         let pool = super::cohesin_pool::CohesinPool::new(seed, &mut sites);
         Ok(Self {
+            seed,
+            detail: None,
             viscosity: 1.,
-            tail_template: assembly.tail_template(),
-            core_mass: super::super::reference_core_mass(),
             displaced_cores: BTreeMap::new(),
             moving_tails: BTreeMap::new(),
-            flexible_blocks,
-            assembly,
             assembling: false,
             assembly_started: false,
             sites,
@@ -220,23 +246,30 @@ impl NuclearGenome {
             active_site: None,
             visible_sites: Vec::new(),
             genome,
-            atlas: reference.atoms,
-            catalog: SurfaceCatalog::new(pdb, template)?,
             time: 0.,
             gpu_motion: false,
             offsets: Vec::new(),
             continuous: false,
             bonds: Vec::new(),
             optical: OpticalWindow::default(),
-            wrapped_samples,
-            core_blocks,
-            linker_blocks,
             local: BTreeMap::new(),
             last_eye: None,
         })
     }
+
+    pub fn load_nucleosome(&mut self, pdb: &str) -> Result<(), String> {
+        if self.detail.is_none() {
+            self.detail = Some(NucleosomeDetail::parse(self.seed, pdb)?);
+        }
+        Ok(())
+    }
+    pub fn needs_nucleosome(&self, world: &Explorer) -> bool {
+        self.detail.is_none() && world.distance() < world.nuclear_radius() * 1.75
+    }
     pub fn template(&self) -> Vec<f32> {
-        self.atlas.clone()
+        self.detail
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.atlas.clone())
     }
     pub fn block_size(&self) -> usize {
         BLOCK_SIZE
@@ -256,6 +289,9 @@ impl NuclearGenome {
     // Optical occupancy only, independent of the active nucleosome solver.
     // The 4 nm lattice stays fixed in world space across camera refreshes.
     pub fn optical_volume(&mut self, center: &[f32]) -> Vec<u8> {
+        let Some(detail) = self.detail.as_ref() else {
+            return Vec::new();
+        };
         let center = (Vec3::from_slice(center) * 0.25).round() * 4.;
         if center == self.optical.center && !self.optical.data.is_empty() {
             return self.optical.data.clone();
@@ -314,7 +350,7 @@ impl NuclearGenome {
                             deposit_density(&mut volume, point, origin, weight, tint);
                         };
                         deposit(current, 76.);
-                        for point in self.wrapped_samples {
+                        for point in detail.wrapped_samples {
                             deposit(current + core.rotation * point, 20.);
                         }
                         if index > 0 {
@@ -402,19 +438,26 @@ impl NuclearGenome {
         world.automatic_speed();
     }
     pub fn reset_assembly(&mut self) {
-        self.assembly.reset();
+        if let Some(detail) = &mut self.detail {
+            detail.assembly.reset();
+        }
     }
     pub fn assembly_time(&self) -> f32 {
-        self.assembly.time()
+        self.detail.as_ref().map_or(0., |d| d.assembly.time())
     }
     pub fn assembly_status(&self) -> Vec<f32> {
-        self.assembly.status()
+        self.detail
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.assembly.status())
     }
     pub fn update_assembly(&mut self, world: &Explorer, seconds: f32) -> bool {
+        let Some(detail) = self.detail.as_mut() else {
+            return false;
+        };
         self.assembling =
             self.assembly_started && world.camera.position.distance(assembly::CENTER) < 70.;
         if self.assembling {
-            self.assembly.advance(seconds, self.viscosity);
+            detail.assembly.advance(seconds, self.viscosity);
         }
         self.assembling
     }
@@ -434,6 +477,9 @@ impl NuclearGenome {
         }
     }
     pub fn advance_tails(&mut self, world: &Explorer, time: f32, seconds: f32) -> bool {
+        let Some(detail) = self.detail.as_ref() else {
+            return false;
+        };
         let near =
             |core: &LocalCore| core.pose.origin.distance_squared(world.camera.position) < 40. * 40.;
         self.moving_tails
@@ -445,8 +491,8 @@ impl NuclearGenome {
             let state = self.moving_tails.entry(key).or_insert_with(|| MovingTails {
                 recoil: Recoil::default(),
                 previous: core.pose,
-                mass: self.core_mass,
-                tails: self.tail_template.clone(),
+                mass: detail.core_mass,
+                tails: detail.tail_template.clone(),
                 segments: Vec::new(),
             });
             state.advance(core.pose, time, seconds, self.viscosity);
@@ -644,7 +690,9 @@ impl NuclearGenome {
         self.gpu_motion = enabled;
     }
     pub fn thermal_modes(&self) -> Vec<f32> {
-        self.catalog.modes.texture_data()
+        self.detail
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.catalog.modes.texture_data())
     }
     pub fn set_time(&mut self, time: f32) {
         self.time = time;
@@ -655,6 +703,9 @@ impl NuclearGenome {
     pub fn placements(&mut self, world: &Explorer, aspect: f32, focal: f32) -> Vec<f32> {
         let eye = world.camera.position;
         self.refresh(eye);
+        let Some(detail) = self.detail.as_ref() else {
+            return Vec::new();
+        };
         let view = Mat3::from_mat4(world.camera.view());
         let slope = vec2(aspect, 1.) / focal;
         let normal = vec2(
@@ -678,7 +729,7 @@ impl NuclearGenome {
         let collective = crate::thermal_modes::CollectiveMotion::new(self.time);
         // The isolated reference fragment has its own placements and no genomic index.
         let fragment = LocalCore {
-            pose: self.assembly.poses[0],
+            pose: detail.assembly.poses[0],
             linker: Vec::new(),
         };
         let cores = self
@@ -694,7 +745,7 @@ impl NuclearGenome {
             })
             .chain(self.assembling.then_some((0, 0, &fragment, true)));
         for (copy, index, local, isolated) in cores {
-            let assembly = &self.assembly;
+            let assembly = &detail.assembly;
             let moving = self.moving_tails.get(&(copy, index));
             let pose_for = |id: usize, original: Placement| {
                 if isolated {
@@ -724,7 +775,10 @@ impl NuclearGenome {
                 } else {
                     *drive.get_or_init(|| wave_for(index))
                 };
-                self.catalog.modes.offset(id, point, eye, wave, &collective)
+                detail
+                    .catalog
+                    .modes
+                    .offset(id, point, eye, wave, &collective)
             };
             let mut bond = |a: Placement,
                             i: usize,
@@ -733,11 +787,11 @@ impl NuclearGenome {
                             kind: BondKind,
                             next_core: bool| {
                 let (a, b) = (pose_for(i, a), pose_for(j, b));
-                let (p, r, u) = endpoint(&self.atlas, a, i);
+                let (p, r, u) = endpoint(&detail.atlas, a, i);
                 if p.distance_squared(eye) > 14.2 * 14.2 {
                     return;
                 }
-                let (q, s, v) = endpoint(&self.atlas, b, j);
+                let (q, s, v) = endpoint(&detail.atlas, b, j);
                 let center = (p + q) * 0.5;
                 // Skip broken template junctions rather than spanning open space.
                 if p.distance_squared(q) > 0.23 * 0.23
@@ -777,7 +831,7 @@ impl NuclearGenome {
                         && eye.distance_squared(pose.origin + pose.rotation * block.center)
                             < (14.2 + block.radius).powi(2)
                     {
-                        for &(a, b, kind) in self.catalog.block(block, pair) {
+                        for &(a, b, kind) in detail.catalog.block(block, pair) {
                             if pair.is_some()
                                 || (block.first..block.first + block.count).contains(&a)
                             {
@@ -803,7 +857,7 @@ impl NuclearGenome {
                     {
                         let start = self.offsets.len();
                         for id in block.first..block.first + block.count {
-                            let point = endpoint(&self.atlas, pose, id).0;
+                            let point = endpoint(&detail.atlas, pose, id).0;
                             let delta = offset(id, point, false);
                             if delta != Vec3::ZERO {
                                 if row < 0. {
@@ -824,9 +878,9 @@ impl NuclearGenome {
                 }
             } else if visible(local.pose.origin, 13.) {
                 let blocks = if moving.is_some() {
-                    &self.flexible_blocks
+                    &detail.flexible_blocks
                 } else {
-                    &self.core_blocks
+                    &detail.core_blocks
                 };
                 for block in blocks {
                     emit(pose_for(block.first, local.pose), block, None);
@@ -834,9 +888,9 @@ impl NuclearGenome {
             }
             let frames = &local.linker;
             if !frames.is_empty() {
-                let blocks = self.linker_blocks[..frames.len() - 2]
+                let blocks = detail.linker_blocks[..frames.len() - 2]
                     .iter()
-                    .chain(&self.linker_blocks[MAX_PAIRS..]);
+                    .chain(&detail.linker_blocks[MAX_PAIRS..]);
                 for (i, (&frame, block)) in frames.iter().zip(blocks).enumerate() {
                     let pair = if i < frames.len() - 2 {
                         i
@@ -852,15 +906,16 @@ impl NuclearGenome {
                         .get(&key)
                         .or_else(|| self.local.get(&key))
                         .map(|c| c.pose);
-                    self.catalog
+                    detail
+                        .catalog
                         .junctions(local.pose, frames, next, |a, i, b, j, next_core| {
                             bond(a, i, b, j, BondKind::SINGLE, next_core)
                         });
                 }
             }
             if isolated && self.continuous {
-                for block in &self.core_blocks {
-                    for &(a, b, kind) in self.catalog.block(block, None) {
+                for block in &detail.core_blocks {
+                    for &(a, b, kind) in detail.catalog.block(block, None) {
                         bond(local.pose, a, local.pose, b, kind, false);
                     }
                 }
@@ -876,6 +931,9 @@ impl NuclearGenome {
     pub fn fiber_density(&mut self, world: &Explorer) -> Vec<f32> {
         let eye = world.camera.position;
         self.refresh(eye);
+        let Some(detail) = self.detail.as_ref() else {
+            return Vec::new();
+        };
         let mut samples = Vec::new();
         let mut sample = |point: Vec3, weight: f32| {
             if point.distance_squared(eye) < self.density_horizon().powi(2) {
@@ -884,8 +942,8 @@ impl NuclearGenome {
             }
         };
         if self.assembling {
-            for block in &self.assembly.blocks {
-                let pose = self.assembly.poses[self.assembly.groups[block.first]];
+            for block in &detail.assembly.blocks {
+                let pose = detail.assembly.poses[detail.assembly.groups[block.first]];
                 sample(
                     pose.origin + pose.rotation * block.center,
                     block.count as f32 / BLOCK_SIZE as f32,
@@ -896,14 +954,15 @@ impl NuclearGenome {
             let local = self.displaced_cores.get(key).unwrap_or(local);
             let moving = self.moving_tails.get(key);
             let blocks = if moving.is_some() {
-                &self.flexible_blocks
+                &detail.flexible_blocks
             } else {
-                &self.core_blocks
+                &detail.core_blocks
             };
             for block in blocks {
                 let pose = moving
                     .and_then(|state| {
-                        self.assembly
+                        detail
+                            .assembly
                             .segment(block.first)
                             .map(|segment| state.segments[segment])
                     })
@@ -916,7 +975,7 @@ impl NuclearGenome {
             for (frame, block) in local
                 .linker
                 .iter()
-                .zip(&self.linker_blocks)
+                .zip(&detail.linker_blocks)
                 .take(local.linker.len().saturating_sub(2))
             {
                 sample(
@@ -1087,18 +1146,23 @@ mod surface_tests {
                 let local = &model.local[&(0, i)];
                 let next = model.local[&(0, i + 1)].pose;
                 let mut anchors = 0;
-                model
-                    .catalog
-                    .junctions(local.pose, &local.linker, Some(next), |a, u, b, v, _| {
+                model.detail.as_ref().unwrap().catalog.junctions(
+                    local.pose,
+                    &local.linker,
+                    Some(next),
+                    |a, u, b, v, _| {
                         if u < CORE_END || v < CORE_END {
                             anchors += 1;
                             worst = worst.max(
-                                endpoint(&model.atlas, a, u)
+                                endpoint(&model.detail.as_ref().unwrap().atlas, a, u)
                                     .0
-                                    .distance(endpoint(&model.atlas, b, v).0),
+                                    .distance(
+                                        endpoint(&model.detail.as_ref().unwrap().atlas, b, v).0,
+                                    ),
                             );
                         }
-                    });
+                    },
+                );
                 assert_eq!(anchors, 4);
             }
             if phases[3] && status[0] == 0. {
@@ -1163,17 +1227,22 @@ mod surface_tests {
                         rotation: core.rotation,
                     };
                     let mut joins = 0;
-                    model
-                        .catalog
-                        .junctions(pose(a), &frames, Some(pose(b)), |u, i, v, j, _| {
+                    model.detail.as_ref().unwrap().catalog.junctions(
+                        pose(a),
+                        &frames,
+                        Some(pose(b)),
+                        |u, i, v, j, _| {
                             if i < CORE_END || j < CORE_END {
                                 joins += 1;
-                                let span = endpoint(&model.atlas, u, i)
+                                let span = endpoint(&model.detail.as_ref().unwrap().atlas, u, i)
                                     .0
-                                    .distance(endpoint(&model.atlas, v, j).0);
+                                    .distance(
+                                        endpoint(&model.detail.as_ref().unwrap().atlas, v, j).0,
+                                    );
                                 worst = worst.max(span);
                             }
-                        });
+                        },
+                    );
                     assert_eq!(joins, 4);
                 }
             }
@@ -1377,4 +1446,31 @@ fn optical_fiber_is_stable_across_streaming_windows() {
         assert_eq!(&a[32..240], &b[16..224]);
     }
     assert!(genome.density().iter().any(|&density| density > 0));
+}
+
+#[test]
+fn loading_nucleosomes_preserves_autonomous_processes_and_seed() {
+    let mut model = NuclearGenome::overview(17).unwrap();
+    let mut world = Explorer::new();
+    world.destination("cell");
+    let mut clock = crate::simulation_clock::SimulationClock::new();
+    assert!(!model.needs_nucleosome(&world));
+    let seed = model.copy_seed(0);
+    model.visit_copy(&mut world, 0);
+    assert!(model.needs_nucleosome(&world));
+    assert!(model.placements(&world, 1.7, 1.35).is_empty());
+    model.advance_processes(&mut clock, 0.05);
+    let status = model.pool.status(0);
+    assert!(model.load_nucleosome("invalid").is_err());
+    assert!(model.needs_nucleosome(&world));
+    model
+        .load_nucleosome(include_str!("../../../web/structures/1KX5.pdb"))
+        .unwrap();
+    assert_eq!(model.copy_seed(0), seed);
+    assert_eq!(model.pool.status(0), status);
+    assert!(!model.needs_nucleosome(&world));
+    let first = model.placements(&world, 1.7, 1.35);
+    assert!(!first.is_empty());
+    model.load_nucleosome("").unwrap();
+    assert_eq!(first, model.placements(&world, 1.7, 1.35));
 }

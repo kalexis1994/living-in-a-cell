@@ -10,10 +10,19 @@ Touch controls are available on mobile.
 
 The [deployment workflow](.github/workflows/pages.yml) rebuilds the nucleotide
 fields and Rust WebAssembly module on pushes to `main`. It loads the generated
-module and creates a camera before uploading only `web/`. Keep the Pages source
+module and creates a camera. `python tools/prepare_pages.py` stages the contents
+of `web/` in `target/pages/` for upload. It embeds the shader sources in the
+entry page and preloads static modules. Keep the Pages source
 set to **GitHub Actions** and use **Run workflow** on `main` to redeploy.
 When updating `wasm-bindgen`, update the matching CLI version and Linux archive
 checksum in the workflow. Keep asset URLs relative to the project directory.
+
+The world starts with seeded chromosome territories, a coarse density field
+and the active simulation clock. It fetches 1KX5 within 1.75 nuclear radii of
+the center or on a chromosome visit. The separate 7R5J scaffold loads near
+a pore or on an explicit pore visit. Each resource stays resident for the
+session. These thresholds control streaming only. A fast flight can reach
+the detailed region while a download is still pending.
 
 ## Laboratorio procedural
 

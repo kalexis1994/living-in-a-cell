@@ -29,13 +29,13 @@ async function start(){
         next.searchParams.set("seed",String((seed+1)>>>0));
         window.location.assign(next);
     };
-    const genome=reference?null:new NuclearGenome(seed,await (await fetch("structures/1KX5.pdb")).text());
+    const genome=reference?null:NuclearGenome.overview(seed);
     const renderer=reference?null:await createWorldRenderer(canvas,camera,seed,genome,()=>dirty=true);
     const copyMenu=find("#chromosomeCopy");
     const foldVisits=Array.from(document.querySelectorAll("[data-fold]"));
     const foldLabels=foldVisits.map(button=>button.textContent);
     if(genome){
-        for(const button of foldVisits)button.onclick=()=>visit("genome",Number(button.dataset.fold));
+        for(const button of foldVisits)button.onclick=()=>visit("genome",Number(button.dataset.fold)).catch(reportError);
         for(let copy=0;copy<genome.copy_count();copy++){
             const chromosome=copy>=44?"X":Math.floor(copy/2)+1;
             copyMenu.add(new Option(chromosome+" · "+(copy%2?"B":"A"),copy));
@@ -51,13 +51,13 @@ async function start(){
             for(const input of controls)input.value=value;
             find("#assemblyValue").textContent=find("#viscosityValue").textContent=units.format(value)+"×";
         };
-        find("#visitAssembly").onclick=()=>visit("genome",4);
+        find("#visitAssembly").onclick=()=>visit("genome",4).catch(reportError);
         find("#resetAssembly").onclick=()=>{
             genome.reset_assembly();
             dirty=true;
         };
-        find("#visitLoop").onclick=()=>visit("genome",3);
-        find("#visitCopy").onclick=()=>visit("genome");
+        find("#visitLoop").onclick=()=>visit("genome",3).catch(reportError);
+        find("#visitCopy").onclick=()=>visit("genome").catch(reportError);
     }
     const surface=find("#surface");
     let comparing=false, measured=false;
@@ -179,7 +179,8 @@ async function start(){
     let instructions;
     const focal=()=>Math.min(2.1,1.5*innerWidth/innerHeight);
     async function loadInspector(){
-        if (!loading) loading=import("./molecule.js").then(module=>module.createDnaInspector(canvas,camera,focal,reference));
+        loading??=import("./molecule.js").then(module=>module.createDnaInspector(canvas,camera,focal,reference))
+            .catch(error=>{loading=null;throw error;});
         inspector=await loading;
         dirty=true;
     }
@@ -195,6 +196,18 @@ async function start(){
     }
     async function visit(id,fold){
         const version=++navigationVersion;
+        if(!reference && id==="genome" && !renderer.chromatinReady){
+            find("#caption").textContent=translate("Loading 1KX5 structure…");
+            try{
+                await renderer.loadChromatin();
+            }catch(error){
+                if(version!==navigationVersion)return;
+                console.error(error);
+                find("#caption").textContent=translate("Could not load 1KX5. Select Chromosomes to retry.");
+                return;
+            }
+            if(version!==navigationVersion)return;
+        }
         if(reference && id!=="molecule"){window.location.href=withWorldSeed("./");return;}
         if(comparing)setComparison(false);
         if(exploringEndosomes()) {
@@ -262,14 +275,18 @@ async function start(){
     const initial=location.hash.slice(1);
     const initialFold=["open","compact","transition","loop","assembly","territory"].indexOf(new URLSearchParams(location.search).get("fold"));
     const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","endosomes"].includes(initial)?initial:"cell");
-    await visit(destination,initialFold>=0?initialFold:undefined);
+    // Keep the camera available while a deep link fetches optional structures.
+    if(destination==="genome"){
+        await visit("cell");
+        visit(destination,initialFold>=0?initialFold:undefined).catch(reportError);
+    }else await visit(destination);
     if(!reference && initial==="envelope")await approachEnvelope("outer");
     if(!reference && initial==="bilayer"){
         approachPatch(false);
         showBilayerOverview();
     }
     if(!reference && initial==="nuclear-bilayer")await approachEnvelope("bilayer");
-    if(!reference && initial==="pore")await approachEnvelope("overview");
+    if(!reference && initial==="pore")approachEnvelope("overview").catch(reportError);
     if(!reference && ["hela","membrane"].includes(initial))approachPatch(initial==="hela");
 
     async function fly(){
@@ -372,7 +389,7 @@ async function start(){
         }
 
         // Load while the fragment still subtends only a few pixels.
-        if(!measured && !exploringEndosomes() && !inspector && !loading && camera.distance()<15000)loadInspector().catch(reportError);
+        if(!measured && !exploringEndosomes() && !inspector && !loading && camera.distance()<3600)loadInspector().catch(reportError);
         if(inspector && inspector.update(paused?0:seconds,inspecting))dirty=true;
         const translating=!reference && !measured && !exploringEndosomes() && camera.ribosome_distance()<1800;
         if(dirty || (!paused && (translating || renderer?.motionActive))){

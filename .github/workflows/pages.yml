@@ -47,16 +47,25 @@ jobs:
           test -s web/structures/nucleotide_fields.bin
           node --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
-          import initialize, { Explorer } from "./web/pkg/living_in_a_cell.js";
+          import initialize, { Explorer, NuclearGenome } from "./web/pkg/living_in_a_cell.js";
           await initialize({ module_or_path: readFileSync("web/pkg/living_in_a_cell_bg.wasm") });
           const camera = new Explorer();
+          camera.destination("cell");
           if (!Number.isFinite(camera.distance())) throw new Error("Invalid camera distance");
+          const genome = NuclearGenome.overview(17);
+          if (genome.needs_nucleosome(camera) || genome.template().length) {
+            throw new Error("The overview must start without nucleosome detail");
+          }
+          genome.free();
           camera.free();
           JS
 
+      - name: Package the viewer for project-relative hosting
+        run: python3 tools/prepare_pages.py
+
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: web
+          path: target/pages
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event.repository.has_pages

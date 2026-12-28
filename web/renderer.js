@@ -1,13 +1,19 @@
 import {translate} from "./localization.js";
+// Pages embeds the small shader library. Development and standalone labs
+// can still read individual files directly from the source tree.
+const shaderSources=JSON.parse(document.getElementById("shaderSources")?.textContent??"{}");
+async function shaderSource(path){
+    if(Object.hasOwn(shaderSources,path))return shaderSources[path];
+    const response=await fetch(path);
+    if(!response.ok)throw Error("Cannot load shader "+path);
+    return response.text();
+}
+
 async function loadShader(gl, type, path, defines="") {
     const shader = gl.createShader(type);
-    const response = await fetch(path,{cache:"no-store"});
-    if (!response.ok) throw Error(path);
-    let source=await response.text();
+    let source=await shaderSource(path);
     for(const [include,file] of source.matchAll(/^#include "([a-z_]+\.glsl)"/gm)){
-        const shared=await fetch("shaders/"+file,{cache:"no-store"});
-        if(!shared.ok)throw Error("Could not load shader include "+file);
-        source=source.replace(include,await shared.text());
+        source=source.replace(include,await shaderSource("shaders/"+file));
     }
     if(defines)source=source.replace("#version 300 es","#version 300 es\n"+defines);
     gl.shaderSource(shader,source);
@@ -91,8 +97,11 @@ export function visibilityRange(gl){
 
 export async function compileProgram(gl, name, vertex = name, vertexDefines="") {
     const program = gl.createProgram();
-    gl.attachShader(program, await loadShader(gl, gl.VERTEX_SHADER, "shaders/" + vertex + ".vert",vertexDefines));
-    gl.attachShader(program, await loadShader(gl, gl.FRAGMENT_SHADER, "shaders/" + name + ".frag"));
+    const shaders=await Promise.all([
+        loadShader(gl,gl.VERTEX_SHADER,"shaders/"+vertex+".vert",vertexDefines),
+        loadShader(gl,gl.FRAGMENT_SHADER,"shaders/"+name+".frag")
+    ]);
+    for(const shader of shaders)gl.attachShader(program,shader);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     const reach = gl.getUniformLocation(program,"fluidReach");

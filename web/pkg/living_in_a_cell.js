@@ -944,6 +944,12 @@ export class Explorer {
 if (Symbol.dispose) Explorer.prototype[Symbol.dispose] = Explorer.prototype.free;
 
 export class NuclearGenome {
+    static __wrap(ptr) {
+        const obj = Object.create(NuclearGenome.prototype);
+        obj.__wbg_ptr = ptr;
+        NuclearGenomeFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -1075,6 +1081,17 @@ export class NuclearGenome {
         return ret;
     }
     /**
+     * @param {string} pdb
+     */
+    load_nucleosome(pdb) {
+        const ptr0 = passStringToWasm0(pdb, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nucleargenome_load_nucleosome(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @returns {Float32Array}
      */
     loop_status() {
@@ -1091,6 +1108,15 @@ export class NuclearGenome {
         _assertClass(world, Explorer);
         const ret = wasm.nucleargenome_nearby_fold(this.__wbg_ptr, world.__wbg_ptr);
         return ret;
+    }
+    /**
+     * @param {Explorer} world
+     * @returns {boolean}
+     */
+    needs_nucleosome(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.nucleargenome_needs_nucleosome(this.__wbg_ptr, world.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * @param {number} seed
@@ -1118,6 +1144,17 @@ export class NuclearGenome {
         var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v2;
+    }
+    /**
+     * @param {number} seed
+     * @returns {NuclearGenome}
+     */
+    static overview(seed) {
+        const ret = wasm.nucleargenome_overview(seed);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return NuclearGenome.__wrap(ret[0]);
     }
     /**
      * @param {Explorer} world

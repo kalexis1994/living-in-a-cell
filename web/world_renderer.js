@@ -19,8 +19,24 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
     const shell=await compileProgram(gl,"compartment");
     const lamp=[.965,.735,1.25];
     const backend=new URLSearchParams(location.search).get("thermal");
-    const genomeMotion=thermalRenderer(gl,world,genome,9,backend!=="cpu");
-    const chromatin=await nuclearRenderer(gl,genome,lamp,genomeMotion);
+    let chromatin,drawNuclearBonds,loadingChromatin;
+    async function initializeChromatin(){
+        const response=await fetch("structures/1KX5.pdb");
+        if(!response.ok)throw Error("Cannot load PDB 1KX5");
+        genome.load_nucleosome(await response.text());
+        const motion=thermalRenderer(gl,world,genome,9,backend!=="cpu");
+        const atoms=await nuclearRenderer(gl,genome,lamp,motion);
+        drawNuclearBonds=await bondSurfacePass(gl,genome.fog_horizon(),lamp,false,motion);
+        chromatin=atoms;
+        gridCenter=undefined;
+        redraw();
+    }
+    function loadChromatin(){
+        return loadingChromatin??=initializeChromatin().catch(error=>{
+            loadingChromatin=null;
+            throw error;
+        });
+    }
     const liquid=await liquidRenderer(gl,genome,{
         separateFiber:true,size:[64,64,64],origin:[.5,.5,.5],voxel:genome.volume_width()/64
     });
@@ -76,7 +92,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
             membrane=procedural;
         }
     }
-    const drawNuclearBonds=await bondSurfacePass(gl,genome.fog_horizon(),lamp,false,genomeMotion);
+    let retryChromatinAt=0;
     let nuclearAtoms=false;
     const cohesin=await compileProgram(gl,"chromatin","cohesin");
     configureMolecularMaterial(gl,cohesin.program,genome.fog_horizon(),lamp);
@@ -142,9 +158,17 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         }
         const patchOnly=membrane===measured || !!field;
         if(field)elevation=field.localize(world,membrane,time);
-        assembling=!patchOnly && genome.update_assembly(world,seconds);
+        if(!patchOnly && !chromatin && !loadingChromatin && performance.now()>=retryChromatinAt &&
+            (genome.needs_nucleosome(world) || world.distance()<world.nuclear_radius()*1.25)){
+            loadChromatin().catch(error=>{
+                console.error(error);
+                retryChromatinAt=performance.now()+5000;
+                setTimeout(redraw,5100);
+            });
+        }
+        assembling=!patchOnly && !!chromatin && genome.update_assembly(world,seconds);
         looping=!patchOnly && genome.sample_loops(world);
-        const movingTails=!patchOnly && genome.advance_tails(world,time,seconds);
+        const movingTails=!patchOnly && !!chromatin && genome.advance_tails(world,time,seconds);
         const visible=patchOnly?[]:scenery.visible_particles(world);
         const activity=!patchOnly && world.ribosome_distance()<2600?world.translation(time):null;
         function drawParticles(shadow){
@@ -197,7 +221,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         });
         membraneActive=batches.some(batch=>batch.visible);
         nearEnvelope=!patchOnly && batches.slice(1).some(batch=>batch.visible);
-        if(!patchOnly)updateChromatinVolume();
+        if(!patchOnly && chromatin)updateChromatinVolume();
         const plasmaVisible=!patchOnly && scenery.surface_visible(world,false);
         function drawBilayers(){
             if(field){
@@ -216,7 +240,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         }
         const projection=volumes.project(view,width/height,focal,field?time:membrane,
             plasmaVisible || nuclearVisible || patchOnly?drawBilayers:null,patchOnly);
-        liquid.updateFiber(view,patchOnly?[]:genome.fiber_density(world),focal,()=>{
+        liquid.updateFiber(view,patchOnly || !chromatin?[]:genome.fiber_density(world),focal,()=>{
             drawMembraneShadows();
             drawParticles(true);
         },layers,projection);
@@ -239,7 +263,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
             if(continuous)drawBonds(view,width/height,focal,layers[index].bond_instances(),bondBlend,time);
         }
         const nuclearTime=assembling?genome.assembly_time():time;
-        nuclearAtoms=!patchOnly && chromatin.molecules(world,view,width/height,focal,continuous,nuclearTime,looping || assembling || movingTails);
+        nuclearAtoms=!patchOnly && !!chromatin && chromatin.molecules(world,view,width/height,focal,continuous,nuclearTime,looping || assembling || movingTails);
         if(nuclearAtoms && continuous)drawNuclearBonds(view,width/height,focal,chromatin.refreshed?genome.bond_instances():null,bondBlend,nuclearTime);
         if(looping){
             cohesin.activate(view,width/height);
@@ -258,7 +282,8 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         gl.disable(gl.BLEND);
         finish(view,focal,time);
     }
-    return {draw,finish,scenery,showMeasured,setEndosomes,loadPore:pores.ensureLoaded,
+    return {draw,finish,scenery,showMeasured,setEndosomes,loadPore:pores.ensureLoaded,loadChromatin,
+        get chromatinReady(){return !!chromatin;},
         setBondBlend(value){bondBlend=Math.min(1,Math.max(0,value));},
         get nearEnvelope(){return nearEnvelope;},
         get envelopeRegion(){return outer.nuclear_region(world);},
