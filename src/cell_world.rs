@@ -9,19 +9,26 @@ const FLUID_LIMIT_NM: f32 = 2450.;
 #[wasm_bindgen]
 pub struct WorldScenery {
     particles: Vec<f32>,
-    plasma: Boundary,
-    nuclear: Boundary,
+    pub(crate) plasma: Boundary,
+    pub(crate) nuclear: Boundary,
+    pub(crate) obstacles: Vec<(Vec3, f32)>,
 }
 
 #[wasm_bindgen]
 impl WorldScenery {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: u32) -> Self {
+        let (particles, obstacles) = build_scenery(seed);
         Self {
-            particles: scenery(seed),
+            particles,
+            obstacles,
             plasma: Boundary::new(seed, false),
             nuclear: Boundary::new(seed, true),
         }
+    }
+    pub fn near_cytosol(&self, world: &crate::Explorer) -> bool {
+        let eye = world.camera.position;
+        self.plasma.contains(eye, -500.) && !self.nuclear.contains(eye, 500.)
     }
     pub fn visible_particles(&self, world: &crate::Explorer) -> Vec<f32> {
         let eye = world.camera.position;
@@ -55,6 +62,7 @@ pub const NUCLEOLUS: Vec3 = vec3(-950., 680., -660.);
 
 pub fn viewpoint(destination: &str) -> (Vec3, f32) {
     match destination {
+        "cytoplasm" => (vec3(0., 0., 6100.), 16.),
         "nucleus" => (Vec3::ZERO, 8300.),
         "nucleolus" => (NUCLEOLUS, 508.),
         "mitochondrion" => (MITOCHONDRION, 260.),
@@ -147,7 +155,12 @@ impl Particles {
         }
     }
 }
-pub fn scenery(seed: u32) -> Vec<f32> {
+#[cfg(test)]
+fn scenery(seed: u32) -> Vec<f32> {
+    build_scenery(seed).0
+}
+
+fn build_scenery(seed: u32) -> (Vec<f32>, Vec<(Vec3, f32)>) {
     let mut random = Variation(seed);
     let membrane = Boundary::new(seed, false);
     let nucleus = Boundary::new(seed, true);
@@ -189,17 +202,21 @@ pub fn scenery(seed: u32) -> Vec<f32> {
             break;
         }
     }
+    // Keep the translation site accessible without filling the ribosome itself.
+    occupied[1].1 = 16.;
     for _ in 0..12000 {
         let center = random.direction() * random.between(3250., 11000.);
         if membrane.contains(center, 30.) && !nucleus.contains(center, -30.) {
-            scene.add(center, random.between(10., 24.), 0x6397ac);
+            let radius = random.between(10., 24.);
+            scene.add(center, radius, 0x6397ac);
+            occupied.push((center, radius));
         }
     }
     for bead in -115..=115 {
         let offset = bead as f32 * 0.54;
         scene.add(RIBOSOME + messenger(offset), 0.43, 0xf7bf71);
     }
-    scene.0
+    (scene.0, occupied)
 }
 fn messenger(offset: f32) -> Vec3 {
     vec3(offset, 0.14 * offset, 1.75 * (offset * 0.18).sin())

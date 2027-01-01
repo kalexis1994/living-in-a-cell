@@ -8,6 +8,7 @@ import {createWorldRenderer} from "./world_renderer.js";
 const find=selector=>document.querySelector(selector);
 const destinations=[
     ["cell",translate("Cell"),translate("Human cell"),translate("Approximate diameter of 20 µm")],
+    ["cytoplasm",translate("Cytoplasm"),translate("Cytoplasm"),translate("Ubiquitin in green, calmodulin in amber, ATP in violet and glutathione in blue. Illustrative distribution.")],
     ["nucleus",translate("Nucleus"),translate("Nucleus"),translate("The nuclear envelope separates chromatin from the cytoplasm.")],
     ["genome",translate("Chromosomes"),translate("Chromosomes"),translate("46,XX · G1 · Synthetic fold based on GRCh38 lengths.")],
     ["nucleolus",translate("Nucleolus"),translate("Nucleolus"),translate("Ribosomal subunits are assembled here.")],
@@ -274,7 +275,7 @@ async function start(){
     window.onresize=()=>dirty=true;
     const initial=location.hash.slice(1);
     const initialFold=["open","compact","transition","loop","assembly","territory"].indexOf(new URLSearchParams(location.search).get("fold"));
-    const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","endosomes"].includes(initial)?initial:"cell");
+    const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","cytoplasm","endosomes"].includes(initial)?initial:"cell");
     // Keep the camera available while a deep link fetches optional structures.
     if(destination==="genome"){
         await visit("cell");
@@ -299,7 +300,7 @@ async function start(){
     find("#flight").onclick = fly;
     document.onpointerlockchange = ()=>{
         if(document.pointerLockElement===canvas)find("#worldInfo").hidden=true;
-        else if(comparing || exploringEndosomes() || previousPlace==="genome" || previousPlace==="nucleus")find("#worldInfo").hidden=false;
+        else if(comparing || exploringEndosomes() || ["genome","nucleus","cytoplasm"].includes(previousPlace))find("#worldInfo").hidden=false;
         document.body.classList.toggle("flying",document.pointerLockElement===canvas);
         hint.textContent = document.pointerLockElement ?
             translate("WASD Fly · Q/E Height · Wheel Speed · Shift ×3 · V Auto · Esc Exit") : instructions;

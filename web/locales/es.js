@@ -350,6 +350,7 @@ export default {
     "Drag to look around": "Arrastra el ratón para mirar",
     "Esc to release the mouse": "Esc para soltar el ratón",
     "Cytoplasm": "Citoplasma",
+    "Ubiquitin in green, calmodulin in amber, ATP in violet and glutathione in blue. Illustrative distribution.": "Ubiquitina en verde, calmodulina en ámbar, ATP en violeta y glutatión en azul. Distribución ilustrativa.",
     "▶　Resume": "▶　Reanudar",
     "Return to model": "Volver al modelo",
     " base pairs · ": " pares de bases · ",

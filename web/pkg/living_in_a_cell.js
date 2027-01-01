@@ -303,6 +303,114 @@ export class ChromatinArm {
 }
 if (Symbol.dispose) ChromatinArm.prototype[Symbol.dispose] = ChromatinArm.prototype.free;
 
+export class Cytosol {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        CytosolFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_cytosol_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    atom_horizon() {
+        const ret = wasm.cytosol_atom_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    density_horizon() {
+        const ret = wasm.cytosol_density_horizon(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    density_samples() {
+        const ret = wasm.cytosol_density_samples(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} kind
+     * @returns {Float32Array}
+     */
+    frames(kind) {
+        const ret = wasm.cytosol_frames(this.__wbg_ptr, kind);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} seed
+     * @param {string} ubiquitin
+     * @param {string} calmodulin
+     * @param {string} atp
+     * @param {string} glutathione
+     */
+    constructor(seed, ubiquitin, calmodulin, atp, glutathione) {
+        const ptr0 = passStringToWasm0(ubiquitin, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(calmodulin, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(atp, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(glutathione, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.cytosol_new(seed, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        CytosolFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} kind
+     * @returns {Int32Array}
+     */
+    source_ids(kind) {
+        const ret = wasm.cytosol_source_ids(this.__wbg_ptr, kind);
+        var v1 = getArrayI32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    suspend() {
+        wasm.cytosol_suspend(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} kind
+     * @returns {Float32Array}
+     */
+    template(kind) {
+        const ret = wasm.cytosol_template(this.__wbg_ptr, kind);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {WorldScenery} scene
+     * @param {Explorer} world
+     * @param {number} time
+     * @param {number} aspect
+     * @param {number} focal
+     * @returns {boolean}
+     */
+    update(scene, world, time, aspect, focal) {
+        _assertClass(scene, WorldScenery);
+        _assertClass(world, Explorer);
+        const ret = wasm.cytosol_update(this.__wbg_ptr, scene.__wbg_ptr, world.__wbg_ptr, time, aspect, focal);
+        return ret !== 0;
+    }
+}
+if (Symbol.dispose) Cytosol.prototype[Symbol.dispose] = Cytosol.prototype.free;
+
 export class DnaStructure {
     static __wrap(ptr) {
         const obj = Object.create(DnaStructure.prototype);
@@ -1951,6 +2059,15 @@ export class WorldScenery {
         wasm.__wbg_worldscenery_free(ptr, 0);
     }
     /**
+     * @param {Explorer} world
+     * @returns {boolean}
+     */
+    near_cytosol(world) {
+        _assertClass(world, Explorer);
+        const ret = wasm.worldscenery_near_cytosol(this.__wbg_ptr, world.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @param {number} seed
      */
     constructor(seed) {
@@ -2049,6 +2166,9 @@ function __wbg_get_imports() {
 const ChromatinArmFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_chromatinarm_free(ptr, 1));
+const CytosolFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_cytosol_free(ptr, 1));
 const DnaStructureFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dnastructure_free(ptr, 1));
@@ -2096,6 +2216,11 @@ function getArrayI16FromWasm0(ptr, len) {
     return getInt16ArrayMemory0().subarray(ptr / 2, ptr / 2 + len);
 }
 
+function getArrayI32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getInt32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
@@ -2120,6 +2245,14 @@ function getInt16ArrayMemory0() {
         cachedInt16ArrayMemory0 = new Int16Array(wasm.memory.buffer);
     }
     return cachedInt16ArrayMemory0;
+}
+
+let cachedInt32ArrayMemory0 = null;
+function getInt32ArrayMemory0() {
+    if (cachedInt32ArrayMemory0 === null || cachedInt32ArrayMemory0.byteLength === 0) {
+        cachedInt32ArrayMemory0 = new Int32Array(wasm.memory.buffer);
+    }
+    return cachedInt32ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -2239,6 +2372,7 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedFloat32ArrayMemory0 = null;
     cachedInt16ArrayMemory0 = null;
+    cachedInt32ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();

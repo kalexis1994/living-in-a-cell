@@ -1,8 +1,11 @@
+mod brownian;
 mod cell_scene;
 mod cell_world;
 mod chemistry;
 mod chromatin_arm;
+mod collision_shape;
 mod covalent_topology;
+mod cytosol;
 mod detail_catalog;
 mod dna_structure;
 mod duplex_motion;
@@ -48,6 +51,9 @@ impl Explorer {
         self.camera.frame_dna(distance, false);
         self.camera.position += pivot;
         self.camera.pivot = pivot;
+        if name == "cytoplasm" {
+            self.manual_speed = Some(9.);
+        }
     }
     pub fn visit_surface(&mut self, seed: u32, nuclear: bool) {
         let boundary = morphology::Boundary::new(seed, nuclear);

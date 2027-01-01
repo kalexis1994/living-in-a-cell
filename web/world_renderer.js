@@ -1,4 +1,5 @@
 import {bilayerRenderer,openingUniforms} from "./bilayer_renderer.js";
+import {cytosolRenderer} from "./cytosol_renderer.js";
 import {lipidInstances} from "./lipid_instances.js";
 import {opticalVolumes} from "./optical_volume.js";
 import {createPoreRenderer} from "./pore_renderer.js";
@@ -41,6 +42,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         separateFiber:true,size:[64,64,64],origin:[.5,.5,.5],voxel:genome.volume_width()/64
     });
     const scenery=new WorldScenery(seed);
+    const cytosol=cytosolRenderer(gl,seed,scenery,world,lamp,redraw);
     const procedural=new PlasmaMembrane(seed);
     const membraneMotion=thermalRenderer(gl,world,procedural,10,backend!=="cpu");
     const drawInstances=membraneMotion && await lipidInstances(gl,procedural,lamp,membraneMotion);
@@ -157,6 +159,7 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
             initialized=true;
         }
         const patchOnly=membrane===measured || !!field;
+        const proteins=cytosol.update(!patchOnly,time,width/height,focal);
         if(field)elevation=field.localize(world,membrane,time);
         if(!patchOnly && !chromatin && !loadingChromatin && performance.now()>=retryChromatinAt &&
             (genome.needs_nucleosome(world) || world.distance()<world.nuclear_radius()*1.25)){
@@ -243,12 +246,13 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         liquid.updateFiber(view,patchOnly || !chromatin?[]:genome.fiber_density(world),focal,()=>{
             drawMembraneShadows();
             drawParticles(true);
-        },layers,projection);
+        },layers,projection,proteins);
         gl.bindFramebuffer(gl.FRAMEBUFFER,liquid.target);
         gl.viewport(0,0,width,height);
         gl.clearColor(0,0,0,0);
         gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         drawParticles(false);
+        cytosol.draw(view,width/height,focal);
         if(scaffold)pores.draw(view,width/height,focal);
         for(const [index,{sites:lipids,bonded,spheres}] of batches.entries()){
             if(drawInstances){
@@ -292,6 +296,6 @@ export async function createWorldRenderer(canvas,world,seed,genome,redraw){
         patchElevation:()=>membrane.patch_elevation(world),
         get assembling(){return assembling;},
         get looping(){return looping;},
-        get motionActive(){return poreVisible || assembling || looping || membraneActive || !!field || (nuclearAtoms && chromatin.vibrating);},
+        get motionActive(){return cytosol.visible || poreVisible || assembling || looping || membraneActive || !!field || (nuclearAtoms && chromatin.vibrating);},
         get membraneActive(){return membraneActive || bilayerVisible || !!field;}};
 }

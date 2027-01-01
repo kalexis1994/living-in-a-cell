@@ -108,7 +108,7 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
     const fiberPass=location(fiber,"foregroundFiber");
     const lipidSlot=location(fiber,"lipidDensity");
     // Project molecular sites into the same optical thickness buffer.
-    function updateFiber(view,samples,focal=1.35,drawSilhouettes,membranes=[],projection=null){
+    function updateFiber(view,samples,focal=1.35,drawSilhouettes,membranes=[],projection=null,proteins=null){
         volumeImage=projection;
         gl.bindFramebuffer(gl.FRAMEBUFFER,silhouette.target);
         gl.viewport(0,0,w,h);
@@ -133,13 +133,14 @@ export async function liquidRenderer(gl,source,volume={size:[160,160,128],origin
             gl.disable(gl.BLEND);
             gl.enable(gl.DEPTH_TEST);
         }
-        hasFiber=!!foreground && samples.length>0;
+        hasFiber=!!foreground && (samples.length>0 || !!proteins);
         if(hasFiber){
             gl.bindFramebuffer(gl.FRAMEBUFFER,foreground.target);
             gl.viewport(0,0,w*2,h*2);
             gl.clear(gl.COLOR_BUFFER_BIT);
         }
         accumulate(samples,source.density_horizon(),source.fog_horizon(),false);
+        if(proteins)accumulate(proteins.density_samples(),proteins.density_horizon(),proteins.atom_horizon(),false);
         if(hasFiber){
             gl.bindFramebuffer(gl.FRAMEBUFFER,silhouette.target);
             gl.viewport(0,0,w,h);
