@@ -19,5 +19,6 @@ void main(){
     float weight=smoothstep(16.,34.,d)*mix(.38,1.,shadowWeight(d));
     float coverage=radius==cellRadius?1.:membraneCoverage(materialPosition);
     float layerOpacity=radius==cellRadius?.56:.34;
+    if(radius<0.)layerOpacity*=1.-smoothstep(0.65*visibilityRange(),visibilityRange(),d);
     pixel=coverage*vec4(0.,0.,0.,layerOpacity*opacity*weight);
 }

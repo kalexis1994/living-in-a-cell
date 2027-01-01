@@ -1,3 +1,4 @@
+import {reactionPanel} from "./reaction_panel.js";
 import {touchControls} from "./touch_controls.js";
 import {endosomeControls} from "./endosome_controls.js";
 import {worldSeed as seed,withWorldSeed} from "./world_seed.js";
@@ -12,7 +13,7 @@ const destinations=[
     ["nucleus",translate("Nucleus"),translate("Nucleus"),translate("The nuclear envelope separates chromatin from the cytoplasm.")],
     ["genome",translate("Chromosomes"),translate("Chromosomes"),translate("46,XX · G1 · Synthetic fold based on GRCh38 lengths.")],
     ["nucleolus",translate("Nucleolus"),translate("Nucleolus"),translate("Ribosomal subunits are assembled here.")],
-    ["mitochondrion",translate("Mitochondrion"),translate("Mitochondrion"),translate("The cutaway shows folds of the inner membrane.")],
+    ["mitochondrion",translate("Mitochondrion"),translate("Mitochondrion"),translate("Two bilayers with tubular cristae. Follow a junction into the inner membrane fold.")],
     ["endosomes",translate("Endosomes"),translate("Endosomes"),""],
     ["ribosome",translate("Ribosome"),translate("Ribosome"),translate("The amino acid chain grows as the ribosome travels along RNA.")],
     ["molecule",translate("DNA")]
@@ -195,6 +196,23 @@ async function start(){
         if(!document.pointerLockElement) hint.textContent=instructions;
         dirty=true;
     }
+    const mitochondrialStops=document.querySelectorAll("[data-mito]");
+    const reaction=reactionPanel();
+    const activity=find("#respiratoryActivity");
+    activity.oninput=()=>{
+        find("#activityValue").textContent=activity.value+"%";
+        dirty=true;
+    };
+    let complexSelected=false;
+    function visitMitochondrion(station){
+        complexSelected=["complex","interface","matrix-arm","electrons","ribbon","synthase","rotor","catalysis"].includes(station);
+        reaction.select(station,renderer);
+        if(!complexSelected)find("#caption").textContent=destinations.find(item=>item[0]==="mitochondrion")[3];
+        renderer.scenery.visit_mitochondrion(camera,station);
+        for(const button of mitochondrialStops)button.setAttribute("aria-pressed",button.dataset.mito===station);
+        dirty=true;
+    }
+    for(const button of mitochondrialStops)button.onclick=()=>visitMitochondrion(button.dataset.mito);
     async function visit(id,fold){
         const version=++navigationVersion;
         if(!reference && id==="genome" && !renderer.chromatinReady){
@@ -216,6 +234,8 @@ async function start(){
             previousPlace="cell";
         }
         find("#membranePanel").hidden=id!=="cell";
+        find("#mitochondrialPanel").hidden=id!=="mitochondrion";
+        if(renderer && id!=="mitochondrion")reaction.select("",renderer);
         find("#envelopePanel").hidden=id!=="nucleus";
         for(const button of document.querySelectorAll("[data-envelope]"))button.removeAttribute("aria-pressed");
         if(id==="molecule"){
@@ -238,7 +258,9 @@ async function start(){
                 else if(fold===4)genome.visit_assembly(camera);
                 else if(fold===3)genome.visit_loop(camera,Number(copyMenu.value));
                 else genome.visit_fold(camera,Number(copyMenu.value),fold);
-            }else if(id==="mitochondrion" || id==="nucleolus"){
+            }else if(id==="mitochondrion"){
+                visitMitochondrion("outer");
+            }else if(id==="nucleolus"){
                 renderer.scenery.visit_organelle(camera,id);
             }else{
                 camera.destination(id);
@@ -275,12 +297,14 @@ async function start(){
     window.onresize=()=>dirty=true;
     const initial=location.hash.slice(1);
     const initialFold=["open","compact","transition","loop","assembly","territory"].indexOf(new URLSearchParams(location.search).get("fold"));
-    const destination=reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","cytoplasm","endosomes"].includes(initial)?initial:"cell");
+    const respiratoryLinks=new Map([["complex-i","complex"],["electrons","electrons"],["atp-synthase","synthase"],["atp-rows","ribbon"],["rotor","rotor"],["atp-release","catalysis"]]);
+    const destination=respiratoryLinks.has(initial) && !reference?"mitochondrion":reference?"molecule":["envelope","pore","nuclear-bilayer"].includes(initial)?"nucleus":(initial==="perinuclear"?"endosomes":["nucleus","genome","cytoplasm","endosomes","mitochondrion"].includes(initial)?initial:"cell");
     // Keep the camera available while a deep link fetches optional structures.
     if(destination==="genome"){
         await visit("cell");
         visit(destination,initialFold>=0?initialFold:undefined).catch(reportError);
     }else await visit(destination);
+    if(!reference && respiratoryLinks.has(initial))visitMitochondrion(respiratoryLinks.get(initial));
     if(!reference && initial==="envelope")await approachEnvelope("outer");
     if(!reference && initial==="bilayer"){
         approachPatch(false);
@@ -300,7 +324,7 @@ async function start(){
     find("#flight").onclick = fly;
     document.onpointerlockchange = ()=>{
         if(document.pointerLockElement===canvas)find("#worldInfo").hidden=true;
-        else if(comparing || exploringEndosomes() || ["genome","nucleus","cytoplasm"].includes(previousPlace))find("#worldInfo").hidden=false;
+        else if(comparing || exploringEndosomes() || ["genome","nucleus","cytoplasm","mitochondrion"].includes(previousPlace))find("#worldInfo").hidden=false;
         document.body.classList.toggle("flying",document.pointerLockElement===canvas);
         hint.textContent = document.pointerLockElement ?
             translate("WASD Fly · Q/E Height · Wheel Speed · Shift ×3 · V Auto · Esc Exit") : instructions;
@@ -378,6 +402,7 @@ async function start(){
             const deadline=performance.now()+2;
             let pending=genome.advance_processes(clock,elapsed);
             while(pending && performance.now()<deadline)pending=genome.advance_processes(clock,0);
+            renderer.scenery.advance_respiration(clock,activity.valueAsNumber/100);
             time=8+clock.seconds();
         }
         const [right,up,forward]=touch.axes;
@@ -425,6 +450,7 @@ async function start(){
             const region=exploringEndosomes()?endosomes.label():measured?(elevation===undefined?translate("Outside patch · R to return"):
                 "HeLa · "+(elevation>=0?"Exterior":translate("Cytoplasm"))+" · "+units.format(elevation)+" nm"):
                 reference?translate("Experimental reference"):!camera.inside_boundary(seed,false)?"Exterior":
+                renderer.mitochondrialRegion?translate(renderer.mitochondrialRegion):
                 renderer.envelopeRegion?translate(envelopeRegions[renderer.envelopeRegion]):
                 !camera.inside_boundary(seed,true)?translate("Cytoplasm"):translate("Nucleus");
             const fold=!reference && previousPlace==="genome"?genome.nearby_fold(camera):-1;
@@ -432,7 +458,9 @@ async function start(){
                 (fold>=0?" · "+foldLabels[fold]:"");
             if(!reference){
 
-                if(measured){
+                if(previousPlace==="mitochondrion" && complexSelected){
+                    reaction.update(renderer);
+                }else if(measured){
                     find("#place").textContent=translate("HeLa patch");
                     find("#caption").textContent=translate(elevation===undefined?"Outside the patch. Press R to return.":
                         "128 × 167.68 nm. Surface reconstructed from annotations. Lipids and proteins are simulated.");

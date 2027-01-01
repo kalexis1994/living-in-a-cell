@@ -30,6 +30,9 @@ impl SimulationClock {
 }
 
 impl SimulationClock {
+    pub(crate) fn tick(&self) -> u64 {
+        self.tick
+    }
     pub(crate) fn advance(&mut self, elapsed: f64, mut step: impl FnMut()) -> bool {
         if self.paused || !elapsed.is_finite() || elapsed < 0. {
             return false;

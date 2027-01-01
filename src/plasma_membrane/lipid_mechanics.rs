@@ -173,6 +173,7 @@ mod tests {
             phase: 0.,
             cholesterol: false,
             protein: None,
+            lateral_limit: f32::INFINITY,
             clearance: 0.43,
             bend: Default::default(),
         })

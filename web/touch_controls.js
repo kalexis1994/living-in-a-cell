@@ -28,7 +28,7 @@ export function touchControls(canvas,camera,redraw){
     for(const button of tabs)button.onclick=()=>select(open===button.dataset.sheet?null:button.dataset.sheet);
     find("dismissSheet").onclick=()=>select(null);
     sheet.addEventListener("click",event=>{
-        if(event.target.closest("#places button,[data-envelope],[data-view],[data-fold],#surface,#bilayerOverview,#profile,#visitCopy,#visitLoop,#visitAssembly,#openPatch,#reset,#axial,#dnaOverview,#back"))select(null);
+        if(event.target.closest("#places button,[data-mito],[data-envelope],[data-view],[data-fold],#surface,#bilayerOverview,#profile,#visitCopy,#visitLoop,#visitAssembly,#openPatch,#reset,#axial,#dnaOverview,#back"))select(null);
     });
     function move(id,parent,before=null){
         const element=find(id),marker=document.createComment(id);

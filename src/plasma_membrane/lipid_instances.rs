@@ -76,6 +76,7 @@ impl PlasmaMembrane {
             normal: Vec3::Z,
             tangent: Vec3::X,
             phase: 0.,
+            lateral_limit: f32::INFINITY,
             clearance: 0.5,
             bend: Default::default(),
             cholesterol: false,

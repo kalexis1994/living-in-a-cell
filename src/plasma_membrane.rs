@@ -9,6 +9,7 @@ mod leaflet_motion;
 mod lipid_instances;
 mod lipid_mechanics;
 mod measured_patch;
+mod mitochondrial_patch;
 mod nuclear_patch;
 mod tail_contacts;
 use measured_patch::MeasuredPatch;
@@ -56,6 +57,7 @@ struct Lipid {
     normal: Vec3,
     tangent: Vec3,
     phase: f32,
+    lateral_limit: f32,
     clearance: f32,
     bend: [[f32; 5]; 2],
 }
@@ -82,6 +84,7 @@ impl Lipid {
         let (sin, cos) = random.between(0., TAU).sin_cos();
         Self {
             protein: None,
+            lateral_limit: f32::INFINITY,
             clearance: 0.4,
             bend: Default::default(),
             id,
@@ -203,10 +206,15 @@ pub struct PlasmaMembrane {
     bonds: BondSurfaces,
     instances: lipid_instances::LipidInstances,
     measured: Option<MeasuredPatch>,
+    pub(crate) mitochondrion: Option<crate::mitochondria::Mitochondrion>,
+    pub(crate) motors: Vec<crate::mitochondria::MotorSite>,
+    motor_contacts: Vec<crate::complex_i::MembraneContact>,
+    respiratory_contact: Option<crate::complex_i::MembraneContact>,
     vesicle: bool,
     nuclear: Option<NuclearLayer>,
     cache: nuclear_patch::NuclearPatch,
     distant: Vec<Lipid>,
+    transition: Vec<(usize, Lipid, f32)>,
     barriers: crate::nuclear_pore::PoreBarriers,
     proteins: ProteinField,
     sterol: Vec<templates::Site>,
@@ -229,10 +237,15 @@ impl PlasmaMembrane {
             bonds: BondSurfaces::new(&protein, &sterol),
             motion: LeafletMotion::default(),
             measured: None,
+            mitochondrion: None,
+            motors: Vec::new(),
+            motor_contacts: Vec::new(),
+            respiratory_contact: None,
             vesicle: false,
             nuclear: None,
             cache: Default::default(),
             distant: Vec::new(),
+            transition: Vec::new(),
             barriers: Default::default(),
             proteins: ProteinField::new(protein),
             sterol,
@@ -242,6 +255,50 @@ impl PlasmaMembrane {
             anchor: None,
             lipids: Vec::new(),
         }
+    }
+    pub fn attach_synthase(&mut self, protein: &crate::atp_synthase::AtpSynthase) {
+        self.motor_contacts = self
+            .motors
+            .iter()
+            .map(|site| crate::complex_i::MembraneContact::motor(site.frame, protein.shape.clone()))
+            .collect();
+        self.anchor = None;
+    }
+    pub fn motor_count(&self) -> usize {
+        self.motors.len()
+    }
+    pub fn synthase_distance(&self, world: &Explorer) -> f32 {
+        self.motors
+            .iter()
+            .map(|m| Vec3::from(m.frame.translation).distance_squared(world.camera.position))
+            .fold(f32::INFINITY, f32::min)
+            .sqrt()
+    }
+    pub fn complex_distance(&self, world: &Explorer) -> f32 {
+        self.mitochondrion.map_or(f32::INFINITY, |body| {
+            body.respiratory_frame()
+                .transform_point3(Vec3::ZERO)
+                .distance(world.camera.position)
+        })
+    }
+    pub fn attach_complex_i(&mut self, protein: &crate::complex_i::ComplexI) {
+        if let Some(body) = self.mitochondrion {
+            self.respiratory_contact = Some(crate::complex_i::MembraneContact::new(body, protein));
+            self.anchor = None;
+        }
+    }
+    pub fn mitochondrial_region(&self, world: &Explorer) -> Option<String> {
+        self.mitochondrion?
+            .region(world.camera.position)
+            .map(str::to_owned)
+    }
+    pub fn mitochondrial_layer(scenery: &crate::cell_world::WorldScenery, index: usize) -> Self {
+        let body = scenery.mitochondria[index];
+        let mut layer = Self::new(body.seed);
+        layer.mitochondrion = Some(body);
+        layer.motors = body.motor_sites();
+        layer.boundary = Boundary::sphere(body.center, body.radius);
+        layer
     }
     pub fn nuclear_layer(seed: u32, inner: bool) -> Self {
         let mut patch = Self::new(seed ^ if inner { 0x9e3779b9 } else { 0x51ed270b });
@@ -382,12 +439,17 @@ impl PlasmaMembrane {
         self.density.clear();
         self.motion.prepare(time);
         self.distant.clear();
+        self.transition.clear();
         if self.lipids.is_empty() {
             return rows;
         }
         let anchor = self.anchor.unwrap();
-        let axes = (anchor - self.boundary.origin)
-            .normalize()
+        let axes = self
+            .mitochondrion
+            .map_or_else(
+                || (anchor - self.boundary.origin).normalize_or(Vec3::Z),
+                |body| body.rotation * Vec3::new(0.42, 0.52, 0.74).normalize(),
+            )
             .any_orthonormal_pair();
         for site in &self.lipids {
             let mut lipid = *site;
@@ -408,11 +470,28 @@ impl PlasmaMembrane {
                 < (SHADOW_HORIZON + LIPID_BOUND + SOLVER_MARGIN).powi(2)
                 && visible(lipid.center, LIPID_BOUND + SOLVER_MARGIN)
             {
-                if self.nuclear.is_some() && lipid.center.distance_squared(eye) > 24_f32.powi(2) {
+                let distance = lipid.center.distance_squared(eye);
+                let mitochondrial = self.mitochondrion.is_some();
+                if (self.nuclear.is_some() && distance > 24_f32.powi(2))
+                    || (mitochondrial && distance > 17_f32.powi(2))
+                {
                     if visible(lipid.center, LIPID_BOUND) {
                         self.distant.push(lipid);
                     }
                 } else {
+                    if mitochondrial {
+                        if !visible(lipid.center, LIPID_BOUND + 1.5) {
+                            continue;
+                        }
+                        if distance > 13_f32.powi(2) || lipid.lateral_limit.is_finite() {
+                            let t = ((distance.sqrt() - 13.) / 4.).max(0.);
+                            self.transition.push((
+                                self.motion.lipids.len(),
+                                lipid,
+                                t * t * (3. - 2. * t),
+                            ));
+                        }
+                    }
                     self.motion.push(&lipid, time, anchor, axes);
                 }
             }
@@ -420,6 +499,25 @@ impl PlasmaMembrane {
         self.motion
             .separate(&self.proteins, anchor, axes, surface, &self.barriers);
         self.motion.advance_chains(time, &self.barriers);
+        // Blend the mechanical displacement, keeping the molecular template intact.
+        for &(index, rest, weight) in &self.transition {
+            let moving = &mut self.motion.lipids[index];
+            moving.center = moving.center.lerp(rest.center, weight);
+            if rest.lateral_limit.is_finite() {
+                moving.center = rest.center
+                    + (moving.center - rest.center).clamp_length_max(rest.lateral_limit);
+            }
+            moving.tangent = moving.tangent.lerp(rest.tangent, weight).normalize();
+            moving.clearance += (rest.clearance - moving.clearance) * weight;
+            for chain in &mut moving.bend {
+                for angle in chain {
+                    *angle *= 1. - weight;
+                }
+            }
+            if let Some(contact) = self.motion.mechanics.contacts.get_mut(index) {
+                *contact = tail_contacts::TailContacts::sample(moving, time);
+            }
+        }
         let gpu = self.bonds.gpu_motion;
         let mut submit = |position: Vec3,
                           element: Element,
@@ -636,6 +734,37 @@ impl PlasmaMembrane {
         self.lipids.clear();
         self.proteins.copies.clear();
         self.anchor = Some(eye);
+        if let Some(body) = self.mitochondrion {
+            if body.distance(eye) < PATCH_RADIUS {
+                mitochondrial_patch::populate(body, eye, &mut self.lipids);
+                let nearby =
+                    self.motor_contacts
+                        .iter()
+                        .zip(&self.motors)
+                        .filter_map(|(contact, site)| {
+                            (Vec3::from(site.frame.translation).distance_squared(eye)
+                                < (PATCH_RADIUS + 14.).powi(2))
+                            .then_some(contact)
+                        });
+                for contact in self.respiratory_contact.iter().chain(nearby) {
+                    self.lipids.retain_mut(|site| {
+                        let up = if site.id.outer {
+                            site.normal
+                        } else {
+                            -site.normal
+                        };
+                        let clearance = contact.clearance(site.center, up);
+                        // Tail sweep, atom radius and a thermal margin in nm.
+                        let free = clearance - 0.48;
+                        if free < 1. {
+                            site.lateral_limit = site.lateral_limit.min(free.max(0.));
+                        }
+                        free >= 0.
+                    });
+                }
+            }
+            return;
+        }
         if let Some(patch) = &self.measured {
             patch.populate(self.seed, eye, &mut self.lipids, &mut self.proteins);
             self.proteins.reserve(&mut self.lipids);

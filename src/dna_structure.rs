@@ -8,6 +8,7 @@ pub(crate) fn palette(element: Element) -> [f32; 3] {
         Element::Oxygen => [0.98, 0.21, 0.18],
         Element::Nitrogen => [0.20, 0.45, 1.0],
         Element::Phosphorus => [1., 0.57, 0.09],
+        Element::Iron => [0.91, 0.39, 0.13],
         Element::Sulfur => [1., 0.87, 0.18],
     }
 }
@@ -210,6 +211,7 @@ impl DnaStructure {
             Element::Oxygen => "Oxygen",
             Element::Phosphorus => "Phosphorus",
             Element::Sulfur => "Sulfur",
+            Element::Iron => "Iron",
         };
         Ok(format!(
             "{element} · {}  #{}\nChain {} · {} {}\n{group}\nZ = {} · Radius {:.3} nm",

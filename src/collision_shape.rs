@@ -48,6 +48,39 @@ impl CollisionShape {
         index
     }
 
+    // Surface clearance from a finite shaft. The direction must be normalized.
+    pub fn shaft_clearance(&self, base: Vec3, axis: Vec3, length: f32, limit: f32) -> f32 {
+        fn visit(
+            nodes: &[Node],
+            index: usize,
+            base: Vec3,
+            axis: Vec3,
+            length: f32,
+            best: &mut f32,
+        ) {
+            let node = &nodes[index];
+            let offset = node.center - base;
+            let delta = offset - axis * offset.dot(axis).clamp(0., length);
+            if delta.length_squared() >= (node.radius + *best).powi(2) {
+                return;
+            }
+            match node.children {
+                Some(children) => {
+                    for child in children {
+                        visit(nodes, child, base, axis, length, best);
+                        if *best == 0. {
+                            break;
+                        }
+                    }
+                }
+                None => *best = (delta.length() - node.radius).max(0.),
+            }
+        }
+        let mut best = limit;
+        visit(&self.nodes, 0, base, axis, length, &mut best);
+        best
+    }
+
     // Express B in A's frame. Only intersecting branches reach individual spheres.
     pub fn penetration(&self, other: &Self, translation: Vec3, rotation: Mat3) -> Vec3 {
         let mut query = ContactQuery {

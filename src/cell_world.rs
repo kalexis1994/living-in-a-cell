@@ -1,3 +1,4 @@
+use crate::mitochondria::{GAP, HALF, Mitochondrion};
 use crate::morphology::{Boundary, Variation};
 // Spatial landmarks for the cell explorer, in nanometers.
 // Local chromatin geometry is streamed separately from the landmark catalog.
@@ -8,7 +9,10 @@ const FLUID_LIMIT_NM: f32 = 2450.;
 
 #[wasm_bindgen]
 pub struct WorldScenery {
+    pub(crate) gradients: Vec<crate::respiration::Gradient>,
+    pub(crate) respiratory_tick: u64,
     particles: Vec<f32>,
+    pub(crate) mitochondria: Vec<Mitochondrion>,
     pub(crate) plasma: Boundary,
     pub(crate) nuclear: Boundary,
     pub(crate) obstacles: Vec<(Vec3, f32)>,
@@ -18,9 +22,16 @@ pub struct WorldScenery {
 impl WorldScenery {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: u32) -> Self {
-        let (particles, obstacles) = build_scenery(seed);
+        let (scene, obstacles) = build_scenery(seed);
         Self {
-            particles,
+            gradients: scene
+                .1
+                .iter()
+                .map(|body| crate::respiration::Gradient::new(body.radius))
+                .collect(),
+            respiratory_tick: 0,
+            particles: scene.0,
+            mitochondria: scene.1,
             obstacles,
             plasma: Boundary::new(seed, false),
             nuclear: Boundary::new(seed, true),
@@ -45,7 +56,65 @@ impl WorldScenery {
         let boundary = if nuclear { &self.nuclear } else { &self.plasma };
         boundary.in_range(world.camera.position, FLUID_LIMIT_NM)
     }
+    pub fn nearby_mitochondrion(&self, world: &crate::Explorer, reach: f32) -> i32 {
+        self.mitochondria
+            .iter()
+            .position(|body| body.distance(world.camera.position) < reach)
+            .map_or(-1, |i| i as i32)
+    }
+    pub fn mitochondrial_mesh(&self, index: usize) -> Vec<f32> {
+        self.mitochondria[index].mesh()
+    }
+    pub fn visit_mitochondrion(&self, world: &mut crate::Explorer, station: &str) {
+        let body = self.mitochondria[0];
+        let inner = body.radius - GAP;
+        let depth = body.crista(0, 0).depth;
+        let (eye, target) = match station {
+            "complex" | "interface" | "matrix-arm" | "electrons" | "ribbon" | "synthase"
+            | "catalysis" | "rotor" => {
+                let (eye, target) = match station {
+                    "electrons" => (vec3(-6., 17., 7.5), vec3(-7., 0., 7.)),
+                    "ribbon" => (vec3(-24., 13., 27.), vec3(-3., 2., 9.)),
+                    "synthase" => (vec3(2., -30., 8.), vec3(0., 0., 5.)),
+                    "rotor" => (vec3(-6., -15., 3.), vec3(0., 0., 0.)),
+                    "catalysis" => (vec3(1., -4., 31.), vec3(0., 0., 11.)),
+                    "interface" => (vec3(6., 10., 4.), vec3(4., 0., 0.)),
+                    "matrix-arm" => (vec3(-11., 11., 14.), vec3(-9., 0., 11.)),
+                    _ => (vec3(1., 26., 10.), vec3(-1., 0., 6.)),
+                };
+                let frame = if matches!(station, "ribbon" | "synthase" | "rotor" | "catalysis") {
+                    body.synthase_frame()
+                } else {
+                    body.respiratory_frame()
+                };
+                (
+                    body.local(frame.transform_point3(eye)),
+                    body.local(frame.transform_point3(target)),
+                )
+            }
+            "gap" => (
+                vec3(38., 0., inner + GAP * 0.5),
+                vec3(38., 30., inner + GAP * 0.5),
+            ),
+            "inner" => (vec3(36., 0., inner + 10.), vec3(36., 0., inner)),
+            "mouth" => (vec3(7., 0., inner + 6.), Vec3::Z * (inner - depth)),
+            "lumen" => (Vec3::Z * (inner - depth), Vec3::Z * (inner - depth - 10.)),
+            "matrix" => (
+                vec3(25., 0., inner - depth + 8.),
+                vec3(0., 0., inner - depth),
+            ),
+            _ => (Vec3::Z * (body.radius + 15.), Vec3::Z * body.radius),
+        };
+        world.camera.frame_dna(1., false);
+        world.camera.position = body.center + body.rotation * eye;
+        world.camera.pivot = body.center + body.rotation * target;
+        world.camera.face_origin();
+        world.manual_speed = Some(9.);
+    }
     pub fn visit_organelle(&self, world: &mut crate::Explorer, name: &str) {
+        if name == "mitochondrion" {
+            return self.visit_mitochondrion(world, "outer");
+        }
         let (center, _) = viewpoint(name);
         let distance = approach_distance(center, &self.particles);
         world.camera.frame_dna(distance, false);
@@ -98,7 +167,7 @@ pub(crate) fn direction(index: i32, count: i32) -> Vec3 {
 }
 
 #[derive(Default)]
-struct Particles(Vec<f32>);
+struct Particles(Vec<f32>, Vec<Mitochondrion>);
 impl Particles {
     fn add(&mut self, position: Vec3, radius: f32, color: u32) {
         self.0.extend(position.to_array());
@@ -119,48 +188,19 @@ impl Particles {
         }
     }
     fn mitochondrion(&mut self, center: Vec3, rotation: Quat, random: &mut Variation) {
-        let bend = random.between(-225., 225.);
-        let length = random.between(640., 980.);
-        let width = random.between(220., 305.);
-        let folds = random.between(21., 34.);
-        let phase = random.between(0., TAU);
-        // A cutaway with folds along the long axis.
-        for i in 0..40 {
-            let along = (i as f32 - 19.5) / 19.5;
-            let ring =
-                (1. - along.powi(4)).sqrt() * width * (1. + 0.09 * (along * 7. + phase).sin());
-            let axis = vec3(
-                length * along,
-                bend * along * along,
-                65. * (phase + along * 3.).cos(),
-            );
-            for j in 0..32 {
-                let angle = j as f32 * TAU / 32. + random.between(-0.04, 0.04);
-                if angle.sin() > 0.48 && along.abs() < 0.84 {
-                    continue;
-                }
-                let point = axis + vec3(0., angle.cos(), angle.sin()) * ring;
-                self.add(center + rotation * point, 46., 0xd5784a);
-            }
-            for j in -6..=6 {
-                let side = j as f32 / 6.;
-                let fold = 0.32
-                    + 0.29 * (along * folds + side * 1.9 + phase + 0.6 * (along * 5.).cos()).sin();
-                self.add(
-                    center + rotation * (axis + vec3(0., side * ring * 0.78, ring * fold)),
-                    44.,
-                    0xffb56b,
-                );
-            }
+        self.1.push(Mitochondrion::new(center, rotation, random.0));
+        // Preserve the landmark stream consumed by the former cutaway geometry.
+        for _ in 0..1285 {
+            random.between(0., 1.);
         }
     }
 }
 #[cfg(test)]
 fn scenery(seed: u32) -> Vec<f32> {
-    build_scenery(seed).0
+    build_scenery(seed).0.0
 }
 
-fn build_scenery(seed: u32) -> (Vec<f32>, Vec<(Vec3, f32)>) {
+fn build_scenery(seed: u32) -> (Particles, Vec<(Vec3, f32)>) {
     let mut random = Variation(seed);
     let membrane = Boundary::new(seed, false);
     let nucleus = Boundary::new(seed, true);
@@ -204,10 +244,24 @@ fn build_scenery(seed: u32) -> (Vec<f32>, Vec<(Vec3, f32)>) {
     }
     // Keep the translation site accessible without filling the ribosome itself.
     occupied[1].1 = 16.;
+    occupied.retain(|&(_, r)| r != 1150.);
+    for body in &scene.1 {
+        for i in -8..=8 {
+            let axis = Vec3::X * (HALF * i as f32 / 8.);
+            occupied.push((body.center + body.rotation * axis, body.radius + 6.));
+        }
+    }
     for _ in 0..12000 {
         let center = random.direction() * random.between(3250., 11000.);
         if membrane.contains(center, 30.) && !nucleus.contains(center, -30.) {
             let radius = random.between(10., 24.);
+            if scene
+                .1
+                .iter()
+                .any(|body| body.distance(center) < radius + 5.)
+            {
+                continue;
+            }
             scene.add(center, radius, 0x6397ac);
             occupied.push((center, radius));
         }
@@ -216,7 +270,7 @@ fn build_scenery(seed: u32) -> (Vec<f32>, Vec<(Vec3, f32)>) {
         let offset = bead as f32 * 0.54;
         scene.add(RIBOSOME + messenger(offset), 0.43, 0xf7bf71);
     }
-    (scene.0, occupied)
+    (scene, occupied)
 }
 fn messenger(offset: f32) -> Vec3 {
     vec3(offset, 0.14 * offset, 1.75 * (offset * 0.18).sin())
@@ -250,7 +304,12 @@ mod tests {
     fn organelle_arrivals_preserve_clearance_across_seeds() {
         for seed in [0, 17, 314159] {
             let spheres = scenery(seed);
-            for center in [NUCLEOLUS, MITOCHONDRION] {
+            let scene = WorldScenery::new(seed);
+            let mut camera = crate::Explorer::new();
+            scene.visit_organelle(&mut camera, "mitochondrion");
+            assert!((scene.mitochondria[0].distance(camera.camera.position) - 15.).abs() < 0.002);
+            let center = NUCLEOLUS;
+            {
                 let eye = center + Vec3::Z * approach_distance(center, &spheres);
                 let gap = spheres
                     .chunks_exact(7)

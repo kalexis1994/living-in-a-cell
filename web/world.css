@@ -24,7 +24,7 @@ canvas,canvas:active{cursor:crosshair}
 #membranePanel{max-width:230px;font-size:12px;color:#bfd4e2;margin-top:8px}
 .poreSource{margin-top:16px;color:#bcd5e6;font-size:12px}
 .poreSource a{color:#78e4ce;font-weight:600;pointer-events:auto}
-#envelopePanel button{pointer-events:auto;flex:1;font-size:12px;padding:8px 6px}
+#mitochondrialPanel button,#envelopePanel button{pointer-events:auto;flex:1;font-size:12px;padding:8px 6px}
 #worldInfo:has(#envelopePanel:not([hidden])){max-height:68vh;overflow:auto;pointer-events:auto;scrollbar-width:thin}
 #membranePanel :is(button,a){pointer-events:auto}
 #membranePanel button{font-size:13px;padding:8px 13px}
@@ -126,3 +126,33 @@ body:has(#genomePanel:not([hidden])) #region{background:#081720dc;padding:5px 12
 #assemblyPanel label{font-size:12px}
 #assemblyViscosity{width:75%;margin:0;accent-color:#78e4ce}
 #worldInfo:has(#assemblyPanel:not([hidden])) h1{font-size:26px;margin:2px 0}
+
+#mitochondrialPanel button[aria-pressed="true"]{background:#7de5cf;color:#071b20}
+
+#mitochondrialPanel a{flex:1;align-self:center;text-align:center;color:#7de5cf;font-size:12px;pointer-events:auto}
+#worldInfo:has(#mitochondrialPanel:not([hidden])){max-height:68vh;overflow:auto;pointer-events:auto;scrollbar-width:thin}
+
+#reaction{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);width:min(458px,88vw);padding:12px 16px;background:#08141eee;border:1px solid #324756;border-radius:16px;pointer-events:none;z-index:3;box-shadow:0 8px 30px #0004}
+.reactionHead,#reactionTrack{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.reactionHead{font-size:13px;margin-bottom:11px;font-variant-numeric:tabular-nums}
+.reactionHead span{font-size:12px;color:#a4d9da}
+#reactionTrack span{position:relative;flex:1;text-align:center;font:600 12px monospace;padding:6px 0;border-radius:7px;background:#182b39;color:#aac2d3}
+#reactionTrack .current{color:#251d08;background:#ffdc63;box-shadow:0 0 12px #ffca4155}
+#reactionTrack .passed{color:#72ead4;background:#153a40}
+body.touch #reaction{top:145px;bottom:auto;padding:9px 12px}
+body.touch:has(#touchFlight.expanded) #reaction{display:none}
+@media(max-width:620px){.reactionHead,.reactionHead span,#reactionTrack span{font-size:10px}#reactionTrack{gap:2px}}
+@media(max-height:550px){body.touch #reaction{top:70px;width:45vw}}
+
+body.touch:has(#reaction:not([hidden])) #touchHint{display:none}
+@media(min-width:1024px){body:not(.touch) #reaction{right:3vw;left:auto;transform:none;width:min(458px,32vw);bottom:106px}}
+
+.protonGradient,.chainControl{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.protonGradient{color:#acc2d4;border-top:1px solid #284050;padding-top:9px;margin-top:10px}
+#motiveForce{font-size:13px;letter-spacing:0;color:#76ebd6}
+.chainControl{position:static;pointer-events:auto;margin-top:6px;touch-action:none}
+.chainControl input{flex:1;min-width:0;width:60px;accent-color:#76ebd6;height:24px;margin:0}
+#activityValue{text-align:right;width:36px}
+body.touch .protonGradient,body.touch .chainControl{font-size:11px}
+
+#motorCount{font-size:11px;align-self:center;color:#90d9d0}

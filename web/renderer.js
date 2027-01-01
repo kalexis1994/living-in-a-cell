@@ -49,6 +49,11 @@ export function sphereBatch(gl, data) {
         drawBuffered();
     }
     draw.replay = drawBuffered;
+    draw.store = instances => {
+        instanceCount = instances.length / floatsPerSphere;
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        gl.bufferData(gl.ARRAY_BUFFER,instances,gl.STATIC_DRAW);
+    };
     draw.upload = instances => {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferSubData(gl.ARRAY_BUFFER,0,instances);
